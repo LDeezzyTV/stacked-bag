@@ -170,7 +170,7 @@ export class Stage{
   }
   post(){ if(this.level<2){ this.comp=null; return } const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:4}); this.comp=new EffectComposer(this.r,rt); this.comp.addPass(new RenderPass(this.s,this.cam)); this.bloom=new UnrealBloomPass(new T.Vector2(4,4),.34,.55,.86); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.grade=new ShaderPass(GRADE); this.comp.addPass(this.grade) }
   /* ---------- Size and quality ---------- */
-  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const dpr=devicePixelRatio||1, pr=Math.max(Math.min(dpr,1.5),Math.min(dpr,2,Math.sqrt([7e5,1.1e6,3.4e6][this.level]/(w*h)))*this.res); /* never blurrier than 1.5, however slow the phone */ this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
+  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const dpr=devicePixelRatio||1, pr=Math.max(Math.min(dpr,.8),Math.min(dpr,2,Math.sqrt([7e5,1.1e6,3.4e6][this.level]/(w*h)))*this.res); /* slow phones get fewer pixels; the aiming line is drawn over the 3D so it stays sharp */ this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
   // Auto graphics: draw fewer pixels before giving up any detail
   setRes(v){ if(v===this.res) return; this.res=v; this.resize() }
   // px = how much of the bottom the cards take up, solid = how much of that you can't see through
@@ -364,7 +364,7 @@ export class Stage{
   }
   setRivals(a){ this.rivalList=a.map(q=>({...q,now:this.rivalList.find(w=>w.id===q.id&&w.hole===q.hole)?.now})) }
   // The aiming line is drawn over the picture, not in it, so it stays sharp when the 3D is turned down
-  drawLine(){ const el=this.lineEl??=document.getElementById('aimline'); if(!el) return; let d=''; if(this.aimPts){ this.cam.updateMatrixWorld(); for(const p of this.aimPts){ const v=this.v3??=new T.Vector3(); v.copy(p).project(this.cam); if(v.z<1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.2) d+=`M${((v.x*.5+.5)*this.w).toFixed(1)} ${((-v.y*.5+.5)*this.h).toFixed(1)}h.01` } } if(d===this.lineWas) return; this.lineWas=d; for(const q of el.children) q.setAttribute('d',d); el.style.setProperty('--line',this.lineC||'#fff') }
+  drawLine(){ const el=this.lineEl??=document.getElementById('aimline'); if(!el) return; let d=''; if(this.aimPts){ this.cam.updateMatrixWorld(); for(const p of this.aimPts){ const v=this.v3??=new T.Vector3(); v.copy(p).project(this.cam); if(v.z<1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.2) d+=`M${Math.round((v.x*.5+.5)*this.w)} ${Math.round((-v.y*.5+.5)*this.h)}h.01` } } if(d===this.lineWas) return; this.lineWas=d; for(const q of el.children) q.setAttribute('d',d); el.style.setProperty('--line',this.lineC||'#fff') }
   hideAim(){ this.aimPts=null; this.mark.visible=this.stray.visible=false }
 
   /* ---------- Movement ---------- */
