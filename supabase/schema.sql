@@ -106,7 +106,7 @@ create policy "players see their own pass" on public.passes for select to authen
 -- How far new visitors get. Only daily totals: no ids, no names, no addresses, nothing about anyone.
 create table public.steps (
   day  date   not null,                       -- the day they first showed up
-  door text   not null check (door in ('site','link')),   -- link = came from a party invite
+  door text   not null check (door in ('site','link','friends','dles','reddit','tiktok','ig','yt','discord','hn','itch','x','fb')),   -- link = challenge or party link; the rest are ?from= tags (js/count.js)
   step text   not null check (step in ('land','start','h1','h2','h3','back')),
   n    bigint not null default 0,
   primary key (day, door, step)
@@ -125,7 +125,8 @@ insert into public.owners (user_id) select user_id from public.passes where paym
 create function public.count_step(p_step text, p_day date, p_door text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  if p_step is null or p_step not in ('land','start','h1','h2','h3','back') or p_door is null or p_door not in ('site','link')
+  if p_step is null or p_step not in ('land','start','h1','h2','h3','back') or p_door is null
+     or p_door not in ('site','link','friends','dles','reddit','tiktok','ig','yt','discord','hn','itch','x','fb')   -- keep in step with DOORS in js/count.js
      or p_day is null or p_day < current_date - 3 or p_day > current_date + 1 then return; end if;
   insert into public.steps as s (day, door, step, n) values (p_day, p_door, p_step, 1) on conflict (day, door, step) do update set n = s.n + 1;
 end $$;

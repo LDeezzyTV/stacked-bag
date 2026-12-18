@@ -52,3 +52,11 @@ for (let seed = 0, bought = 0; !bought; seed++) { assert(seed < 40, 'never bough
   assert(H.map.rows.flat().every(n => n.weather !== 'clear')); assert(R.cutFor(H, { type: 'hole' }) > R.cutFor(Z, { type: 'hole' }));
   const v3 = Object.keys(R.CARDS).filter(k => R.CARDS[k].v3); let old = 0; for (let i = 0; i < 200; i++) { O.row = i; old += R.cardOffer(O, 4).filter(c => v3.includes(c.id)).length } assert.equal(old, 0);
   console.log(`heat ok: ${v3.length} build cards, cut ${R.cutFor(Z, { type: 'hole' })} -> ${R.cutFor(H, { type: 'hole' })} at Heat 8`) }
+
+// Where new visitors came from: links win, then ?from= tags, then the site that sent them, and anything unknown is 'site'
+const C = await import('../js/count.js');
+assert.equal(C.doorOf('?vs=p12.8742.Lo&from=reddit'), 'link'); assert.equal(C.doorOf('?party=ABCDE'), 'link');
+assert.equal(C.doorOf('?from=Reddit'), 'reddit'); assert.equal(C.doorOf('?from=hn'), 'hn'); assert.equal(C.doorOf('?from=<b>'), 'site');
+assert.equal(C.doorOf('', 'https://old.reddit.com/r/WebGames/'), 'reddit'); assert.equal(C.doorOf('', 'https://t.co/abc'), 'x');
+assert.equal(C.doorOf('', 'https://notreddit.com/'), 'site'); assert.equal(C.doorOf('', ''), 'site'); assert.equal(C.doorOf(), 'site');
+console.log('visitor tags ok');
