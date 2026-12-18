@@ -20,9 +20,10 @@ create table public.saves (
 create table public.scores (
   day        date not null,
   user_id    uuid not null references public.profiles (id) on delete cascade,
-  points     integer not null,
+  points     bigint not null,
   to_par     integer not null,
   grid       text not null,
+  version    integer not null,  -- which rules the round was played on
   created_at timestamptz not null default now(),
   primary key (day, user_id)
 );
@@ -33,7 +34,8 @@ create index scores_player on public.scores (user_id);
 create table public.tours (
   user_id    uuid not null references public.profiles (id) on delete cascade,
   seed       text not null check (char_length(seed) <= 60),
-  points     integer not null,
+  points     bigint not null,
+  version    integer not null,
   holes      integer not null,
   courses    integer not null,
   crew       text[] not null default '{}',
@@ -64,8 +66,9 @@ create policy "anyone can see daily scores" on public.scores for select to anon,
 create policy "anyone can see Tour scores" on public.tours for select to anon, authenticated using (true);
 
 -- Leaderboards: the top 50, plus your own row wherever it is.
+-- All time and the Tour only count rounds on the newest rules, so a big balance change starts them fresh.
 create function public.daily_board(p_day date)
-returns table (place bigint, name text, face text, points integer, to_par integer, me boolean)
+returns table (place bigint, name text, face text, points bigint, to_par integer, me boolean)
 language sql stable security invoker set search_path = '' as $$
   with r as (select rank() over (order by s.points desc) as place, p.name, p.face, s.points, s.to_par, s.user_id = (select auth.uid()) as me, s.created_at
              from public.scores s join public.profiles p on p.id = s.user_id where s.day = p_day)
@@ -74,14 +77,14 @@ $$;
 create function public.all_time_board()
 returns table (place bigint, name text, face text, points bigint, played bigint, me boolean)
 language sql stable security invoker set search_path = '' as $$
-  with t as (select s.user_id, sum(s.points) as points, count(*) as played from public.scores s group by s.user_id),
+  with t as (select s.user_id, least(sum(s.points), 9000000000000000)::bigint as points, count(*) as played from public.scores s where s.version = (select max(version) from public.scores) group by s.user_id),
        r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.played, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
   select r.place, r.name, r.face, r.points, r.played, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.name limit 60
 $$;
 create function public.tour_board()
-returns table (place bigint, name text, face text, points integer, holes integer, courses integer, me boolean)
+returns table (place bigint, name text, face text, points bigint, holes integer, courses integer, me boolean)
 language sql stable security invoker set search_path = '' as $$
-  with t as (select distinct on (x.user_id) x.user_id, x.points, x.holes, x.courses from public.tours x order by x.user_id, x.points desc),
+  with t as (select distinct on (x.user_id) x.user_id, x.points, x.holes, x.courses from public.tours x where x.version = (select max(version) from public.tours) order by x.user_id, x.points desc),
        r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.holes, t.courses, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
   select r.place, r.name, r.face, r.points, r.holes, r.courses, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.name limit 60
 $$;

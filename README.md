@@ -18,13 +18,19 @@ No build step. Open `index.html` from any web server.
 | `vendor/` | three.js 0.185.1 and supabase-js 2.120.1 (both MIT) |
 | `fonts/` | Lilita One and Rubik (Open Font License) |
 
+## How a shot works
+
+Cards run in the order they were tapped. `plan()` in `rules.js` walks through them, calls each card's `do(x)`, then the caddies' `end` and `land` hooks, then checks the `TRICKS`. How much multi the shot earned decides its tier, from Safe to One in a million. A hole scores (points + flair) × multi.
+
 ## Adding things
 
-- **A caddie:** add a line to `CREW` in `rules.js`, its effect in `plan()` or `worth()`, and a look in `LOOK` in `figure.js`.
-- **A card:** add a line to `CARDS` in `rules.js` and a drawing in `art.js`.
-- Changing the rules changes that day's daily for anyone who hasn't played yet, so push rule changes late at night.
-- After editing `js/rules.js`, copy it to `supabase/functions/score/rules.js`, run `node tools/test.mjs`, and redeploy the `score` function. If the two don't match, scores get refused.
-- If a change makes old Tours play out differently, add 1 to `VERSION` in `rules.js`.
+- **A card:** add a line to `CARDS` with a `do(x)`, and a drawing in `art.js`. `x` can `add`, `mul`, `multi`, `xmulti`, `flair` and see every card already played.
+- **A caddie:** add a line to `CREW`, what it does in `HOOKS`, and a look in `LOOK` in `figure.js`.
+- **A trick shot:** add a line to `TRICKS` with a test.
+- **A daily theme:** add a line to `THEMES` with two caddies and some cards.
+- Before you push, run `node tools/ready.mjs`. It copies the rules to the score server, makes browsers pick up the new files and runs the tests.
+- If `rules.js` changed, also redeploy the `score` function. If the two don't match, scores get refused.
+- If old rounds would play out differently, add 1 to `VERSION` in `rules.js`. That starts the all time and Tour boards fresh, and it changes that day's daily for anyone who hasn't finished, so do it late at night.
 
 ## Accounts
 

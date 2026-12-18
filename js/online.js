@@ -33,7 +33,7 @@ export async function pull(){ const r=check(await sb.from('saves').select('data'
 export async function push(data){ if(me) check(await sb.from('saves').upsert({user_id:me.id,data,updated_at:new Date().toISOString()})) }
 // Scores are checked on the server, which replays every move
 async function server(body){ const {data,error}=await sb.functions.invoke('score',{body}); if(error){ let m='Can\'t reach the scoreboard right now.',code=0; try{code=error.context.status;m=(await error.context.json()).error||m}catch(e){} throw oops(m,code) } return data }
-export const postDaily=S=>server({kind:'daily',day:S.key,moves:S.moves});
+export const postDaily=S=>server({kind:'daily',day:S.key,version:S.rv,moves:S.moves});
 export const postTour=S=>server({kind:'tour',seed:S.seed,version:S.rv,moves:S.moves});
 export async function removeAccount(){ await server({kind:'delete'}); me=null; await sb.auth.signOut({scope:'local'}).catch(()=>{}) }
 export const boards={ day:async d=>check(await sb.rpc('daily_board',{p_day:d})), all:async()=>check(await sb.rpc('all_time_board',{})), tour:async()=>check(await sb.rpc('tour_board',{})) };
@@ -45,6 +45,7 @@ export function merge(a,b,sameOwner){
   const h=new Map; for(const x of [...(b.history||[]),...(a.history||[])]) if(!h.has(x.key)) h.set(x.key,x); o.history=[...h.values()].sort((x,y)=>x.key<y.key?-1:1).slice(-400);
   o.played=Math.max(a.played||0,b.played||0,o.history.length); for(const k of ['bestPoints','bestHoles','bestTour']) o[k]=Math.max(a[k]||0,b[k]||0);
   o.bestDaily=[a.bestDaily,b.bestDaily].filter(x=>x!=null).sort((x,y)=>x-y)[0]??null; o.seen=a.seen||b.seen;
+  const top=(x={},y={})=>{const t={...x};for(const k in y) t[k]=Math.max(t[k]||0,y[k]);return t}; o.tricks=top(a.tricks,b.tricks); o.tiers=top(a.tiers,b.tiers); o.best=(a.best?.points||0)>=(b.best?.points||0)?a.best:b.best;
   const n=S=>(S?.moves?.length||0)+(S?.phase==='over'?1e6:0);
   o.daily=!a.daily?b.daily:!b.daily?a.daily:a.daily.key!==b.daily.key?(a.daily.key>b.daily.key?a.daily:b.daily):n(a.daily)>=n(b.daily)?a.daily:b.daily;
   const A=a.tour,B=b.tour,on=S=>S&&S.phase!=='over',born=S=>+String(S.seed).split('-')[1]||0;
