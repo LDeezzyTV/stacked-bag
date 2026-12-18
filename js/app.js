@@ -111,9 +111,11 @@ let inPlay=false;
 function render(){
   if(Party.code&&Party.room) catchUp();
   const on=S?.phase==='play'&&!!S.teed; if(on!==inPlay) Portal.sdk.playing(inPlay=on);
-  const ph=S?.phase??'home'; $('clock').hidden=true; $('chain').hidden=true;
+  const ph=S?.phase??'home'; $('clock').hidden=true; $('chain').hidden=true; hud();
   $('side').innerHTML=S?.plain?`<button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:S?`<button class="round" data-do="bag" aria-label="Your bag, ${S.bag.length} cards">${icon('bag')}<em>${S.bag.length}</em></button><button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:live()?(Net.me?`<button id="acct" class="in" data-do="account" aria-label="Your account">${face(CREW[Net.me.face]?Net.me.face:'bob')}</button>`:'<button id="acct" data-do="account">Sign up</button>'):'';
-  $('crew').innerHTML=S&&ph!=='over'?S.crew.map(id=>`<button data-tip="${id}" aria-label="${CREW[id].name}: ${CREW[id].text}">${face(id)}</button>`).join(''):'';
+  // While you play, each caddie's face comes with what they do, so you never have to remember. Tap the arrow to fold it away
+  const says=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length&&D.crewText!==false, fold=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length?`<button class="crewfold" data-do="crewtext" aria-label="${says?'Hide':'Show'} what your caddies do">${says?'▾':'▸'}</button>`:'';
+  $('crew').className=says?'says':''; $('crew').innerHTML=S&&ph!=='over'?S.crew.map(id=>`<button data-tip="${id}" aria-label="${CREW[id].name}: ${CREW[id].text}">${face(id)}${says?`<span><b>${CREW[id].name}</b> ${CREW[id].text.split(/(?<=[.!]) /)[0]}</span>`:''}</button>`).join('')+fold:'';
   if(S&&ph!=='over') stage.setCrew(S.crew);
   $('room').innerHTML=''; if(Party.code&&Party.room){ drawRoom(); const r=Party.room; if(r.phase==='lobby') return lobby(); if(r.phase==='done'||S.wait) return standings() }
   if(S?.mode==='tour'&&locked()&&ph!=='over'&&ph!=='hole') return passScreen();
@@ -185,7 +187,7 @@ function tapped(u){
 function playing(){
   if(S.plain) return easy();
   const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
-  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}${fxRow()}
+  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
     <svg id="strip" aria-hidden="true"></svg><div id="math" aria-live="polite"></div><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span><small>Focus</small><span id="focus"></span></span><span><small>This hole</small><span id="score"></span></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
     <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${backRow()}${again()}`);
@@ -199,7 +201,7 @@ const coachTip=()=>{ const t=S.rookie?Rook.coach(S):COACH[D.taught]; return t?`<
 const bits=a=>(a||[]).map(([n,v,k])=>`${k?'×'+mult(v):signed(+v.toFixed(2))} ${/^\d/.test(n)?'for ':''}${esc(n)}`), why=p=>bits(p.from.filter(f=>!p.tricks.some(t=>TRICKS[t].name===f[0]))).join(', ');
 function update(){
   if(S?.plain) return easyLook();
-  if(!$('say')) return; const sel=ghost!=null&&tapped(ghost)||S.sel, p=tossing?{ok:false,why:''}:R.plan(S,sel), bad=p.ok&&p.rolls?R.plan(S,sel,{force:false}):null, H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
+  hud(); if(!$('say')) return; const sel=ghost!=null&&tapped(ghost)||S.sel, p=tossing?{ok:false,why:''}:R.plan(S,sel), bad=p.ok&&p.rolls?R.plan(S,sel,{force:false}):null, H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
   if(ghost==null) for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':tossing?'×':i+1; c.classList.toggle('poor',i<0&&!tapped(+c.dataset.u)) } $('hand').classList.toggle('toss',tossing);
   for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'Aim' }
   const hit=$('hit'); if(ghost==null) hit.disabled=busy||!(tossing||p.ok||(use&&!broke)); hit.textContent=tossing?'Keep my hand':use?'Use it':'Hit it'; hit.className=tossing?'alt':'go';
@@ -456,6 +458,10 @@ function effects(){
   return out;
 }
 const fxRow=()=>{ const a=effects(); return a.length?`<div id="fx">${a.map((e,i)=>`<button class="fx ${e.bad?'bad':e.w?'wx':'good'}" data-do="fx" data-i="${i}">${e.bad?'▼ ':e.w?'':'▲ '}${esc(e.n)}</button>`).join('')}</div>`:'' };
+// Up in the corner for the whole hole, even while the ball is in the air: your score so far and what's in effect
+function hud(){ const el=$('hud'); if(!el) return; const on=S&&S.phase==='play'&&S.teed&&!S.plain&&S.mode!=='pin'; if(!on){ if(el.innerHTML) el.innerHTML=''; return }
+  const x=Math.max(.5,1+S.multi)*S.xm, html=`<div class="sc"><span><small>${S.mode==='tour'?'Run':'Total'}</small><b>${num(S.points)}</b></span><span><small>This hole</small><b>${num(S.flair)} <i>×${mult(x)}</i></b></span></div>${fxRow()}`;
+  el.className=S.mode==='daily'&&!S.party?'clocked':''; if(html!==el.innerHTML) el.innerHTML=html }
 
 /* ---------- Closest to the pin: one swing a day ---------- */
 let pinStats=null;
@@ -778,7 +784,7 @@ const DO={
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(b){if(!open()&&!b?.dataset.sure&&!fits(D.tour))return gate('tour');shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
