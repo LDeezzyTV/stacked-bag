@@ -25,3 +25,30 @@ globalThis.document = { documentElement: { dataset: {} } }; const K = await impo
 for (let i = 0; i < 400; i++) { const S = K.start(1 + i % 4, ['shelly']); let g = 0; while (S.phase !== 'over') { assert(g++ < 60, 'rookie round never ends'); if (S.phase === 'hole') { K.next(S); continue } const p = R.play(S, S.plain ? [S.sel[0], 99] : [best(S)], {}); assert(p.ok, p.why); for (const d of p.dice) { rolls++; good += d.ok } if (S.plain) K.deal(S) } assert.equal(S.holes.length, 3) }
 assert(Math.abs(good / rolls - .5) < .1, 'loaded dice'); assert(!Object.keys(R.CARDS).includes('gamble'));
 console.log(`rookie rounds ok: ${rolls} gambles, ${Math.round(good / rolls * 100)}% good`);
+
+// Club levels and stamps: a tour3 run that buys them replays the same on the server
+for (let seed = 0, bought = 0; !bought; seed++) { assert(seed < 40, 'never bought a level or a stamp'); const T = R.newTour('tour3-1797700000000-' + seed); R.act(T, { t: 'hire', id: T.offer[0] });
+  for (let i = 0; i < 3000 && T.phase !== 'over' && T.done < 40; i++) { const p = T.phase;
+    if (p === 'play') R.play(T, [best(T)], { off: i % 3 ? 0 : 5, dir: i % 4 ? 0 : 1 });
+    else if (p === 'map') { const o = R.openNodes(T), w = o.find(l => ['shop', 'rest'].includes(T.map.rows[T.row + 1][l].type)); R.act(T, { t: 'node', l: w ?? o[0] }) } else if (p === 'hole') R.act(T, { t: 'claim' });
+    else if (p === 'draft') R.act(T, { t: 'hire', id: T.offer[0], fire: T.crew[0] }) || R.act(T, { t: 'skip' }); else if (p === 'loot') R.act(T, { t: 'take', i: 0 });
+    else if (p === 'shop') { if (R.act(T, { t: 'level', f: 'iron' })) bought++; const s = T.shop.stamps?.[0], c = s && T.bag.find(c => R.stampOk(c, s.k)); if (c && R.act(T, { t: 'stamp', i: 0, u: c.u })) bought++; R.act(T, { t: 'leave' }) }
+    else if (p === 'rest') { if (R.act(T, { t: 'range', f: 'wood' })) bought++ } else if (p === 'event') T.told ? R.act(T, { t: 'leave' }) : (R.act(T, { t: 'choose', i: 0 }) || R.act(T, { t: 'choose', i: 1 }) || R.act(T, { t: 'choose', i: 2 })); }
+  const back = R.replayTour(T.seed, T.moves); assert.equal(back.points, T.points); assert.equal(back.done, T.done); if (bought)
+  console.log(`levels and stamps ok: ${bought} upgrades, ${T.done} holes, levels ${JSON.stringify(T.lv)}`) }
+
+// Bump and run: near the green with only long clubs, the caddie hands you one. It never drops in, scores ×0.5, and replays the same
+{ let seen = 0, holed = 0; for (let seed = 0; seed < 30; seed++) { const T = R.newTour('tour3-1797700000000-woods' + seed); T.bag = T.bag.filter(c => !R.isClub(c) || R.CARDS[c.id].yards >= 170); R.act(T, { t: 'hire', id: T.offer[0] });
+  for (let i = 0; i < 3000 && T.phase !== 'over' && T.done < 8; i++) { const p = T.phase;
+    if (p === 'play') { const b = T.hand.find(c => c.id === 'pitch'); if (b) { seen++; const q = R.play(T, [b.u], { off: 0, dir: 0 }); assert(q.ok && (q.zone !== 'hole' || q.by.includes('meg') || T.on === 'magnet') && (q.wet || q.xm <= .5), 'bump and run'); if (q.zone === 'green') holed++ } else R.play(T, [best(T)], {}) }
+    else if (p === 'map') R.act(T, { t: 'node', l: R.openNodes(T)[0] }); else if (p === 'hole') R.act(T, { t: 'claim' }); else if (p === 'draft') R.act(T, { t: 'hire', id: T.offer[0], fire: T.crew[0] }) || R.act(T, { t: 'skip' });
+    else if (p === 'loot') R.act(T, { t: 'skip' }); else if (p === 'shop') R.act(T, { t: 'leave' }); else if (p === 'rest') R.act(T, { t: 'drink' }); else if (p === 'event') T.told ? R.act(T, { t: 'leave' }) : (R.act(T, { t: 'choose', i: 1 }) || R.act(T, { t: 'choose', i: 0 })); }
+  const B = R.newTour(T.seed); B.bag = B.bag.filter(c => !R.isClub(c) || R.CARDS[c.id].yards >= 170); B.moves = undefined;   // replay with the same thinned bag
+  for (const m of T.moves) assert(m.t === 'hit' ? R.play(B, m.u, m).ok : m.t === 'swap' ? R.swap(B, m.u) : m.t === 'use' ? R.useCard(B, m.u) : m.t === 'back' ? R.backUp(B) : R.act(B, m), 'replay ' + m.t); assert.equal(B.points, T.points) }
+  assert(seen > 10, 'no bump and run'); console.log(`bump and run ok: dealt ${seen} times, found the green ${holed}`) }
+// Heat: the seed sets it, old Tours never get it, build cards only turn up from tour3
+{ const H = R.newTour('tour3-1797700000000-x-h8'), Z = R.newTour('tour3-1797700000000-x'), O = R.newTour('tour2-1797700000000-x');
+  assert.equal(H.heat, 8); assert.equal(H.balls, R.TOUR.balls - 1); assert.equal(H.cash, 0); assert.equal(Z.heat, 0); assert(!O.heat);
+  assert(H.map.rows.flat().every(n => n.weather !== 'clear')); assert(R.cutFor(H, { type: 'hole' }) > R.cutFor(Z, { type: 'hole' }));
+  const v3 = Object.keys(R.CARDS).filter(k => R.CARDS[k].v3); let old = 0; for (let i = 0; i < 200; i++) { O.row = i; old += R.cardOffer(O, 4).filter(c => v3.includes(c.id)).length } assert.equal(old, 0);
+  console.log(`heat ok: ${v3.length} build cards, cut ${R.cutFor(Z, { type: 'hole' })} -> ${R.cutFor(H, { type: 'hole' })} at Heat 8`) }

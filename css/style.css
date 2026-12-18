@@ -19,7 +19,7 @@ h1{font-size:30px;line-height:1.05}.home h1{font-size:clamp(46px,13vw,76px);text
 #side{display:flex;gap:8px;flex:none}
 .round{width:44px;height:44px;border-radius:50%;background:#072618cc;display:grid;place-items:center;position:relative}.round svg{width:23px;height:23px}.round em{position:absolute;right:-5px;bottom:-4px;font:700 13px/1 Rubik;background:var(--swing);color:var(--ink);border-radius:9px;padding:3px 5px;text-shadow:none}
 #crew{display:flex;gap:5px;margin-top:8px}#crew button{width:44px;height:44px;border-radius:50%;transition:transform .15s}
-.face{width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;display:grid;place-items:center;border:2.5px solid #fff;background:#2f9e6a;font:400 20px "Lilita One"}.face i{width:100%;height:100%;display:block;background:url(../img/faces.webp) calc(var(--x)*100%/7) calc(var(--y)*100%/5)/800% 600%}
+.face{width:100%;aspect-ratio:1;border-radius:50%;overflow:hidden;display:grid;place-items:center;border:2.5px solid #fff;background:#2f9e6a;font:400 20px "Lilita One"}.face i{width:100%;height:100%;display:block;background:url(../img/faces.webp?v=2) calc(var(--x)*100%/7) calc(var(--y)*100%/5)/800% 600%}
 #crew .on{transform:translateY(-2px)}#crew .on .face{border-color:var(--win);box-shadow:0 0 0 2px var(--win),0 0 14px 3px #ffe27aaa}
 #clock{position:fixed;top:62px;right:14px;width:64px;height:64px;display:grid;place-items:center;z-index:2;background:#072618cc;border-radius:50%}#clock svg{position:absolute;inset:0;transform:rotate(-90deg)}#clock circle{fill:none;stroke:#ffffff2e;stroke-width:6}#ring{stroke:var(--win)!important;stroke-dasharray:100;stroke-linecap:round}#clock b{font-size:25px}
 #clock.low{animation:pulse .5s infinite alternate}#clock.low #ring{stroke:var(--hit)!important}@keyframes pulse{to{transform:scale(1.13)}}
@@ -216,3 +216,17 @@ textarea{width:100%;height:130px;font:16px/1.4 Rubik,sans-serif;border-radius:11
 /* Caddies with what they do, while you play */
 #crew.says{display:grid;gap:4px;justify-items:start;max-width:calc(64vw - 44px)}#crew.says button{width:auto;height:auto;border-radius:22px;display:grid;grid-template-columns:30px minmax(0,1fr);gap:7px;align-items:center;text-align:left;background:#0a291bd9;padding:3px 10px 3px 3px;text-shadow:none}#crew.says .face{width:30px;height:30px;border-width:2px}#crew.says span{font-size:12px;line-height:1.25;color:var(--pale,#eef);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#crew.says b{color:var(--win)}
 .crewfold{width:30px!important;height:30px!important;border-radius:50%;background:#0a291bd9;color:#fff;font-size:15px;text-shadow:none}#crew:not(.says){align-items:center}
+/* Stamps on cards and club levels */
+.card .stamp{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);font:700 9.500px/1 Rubik,sans-serif;letter-spacing:.04em;text-transform:uppercase;padding:3px 6px;border-radius:8px;color:#10241b;box-shadow:0 1px 0 #0005;white-space:nowrap;z-index:1}
+.stamp.gold{background:linear-gradient(#ffe98a,#e0a91a)}.stamp.holo{background:linear-gradient(90deg,#ff9ad5,#9fe0ff,#b9f08a,#ffe27a)}.stamp.glass{background:#dff6ff;box-shadow:inset 0 0 0 1.500px #7fd0ff}.stamp.echo{background:#c58bff}
+.card.st-gold{box-shadow:0 4px 0 #0007,inset 0 0 0 3px #e0a91a}.card.st-holo{box-shadow:0 4px 0 #0007,inset 0 0 0 3px #c58bff}.card.st-glass{box-shadow:0 4px 0 #0007,inset 0 0 0 3px #7fd0ff}.card.st-echo{box-shadow:0 4px 0 #0007,inset 0 0 0 3px #a26bff}
+.stampicon{display:grid;place-items:center;font:400 24px "Lilita One";color:#10241b}.stampicon.gold{background:linear-gradient(#ffe98a,#e0a91a)}.stampicon.holo{background:linear-gradient(135deg,#ff9ad5,#9fe0ff,#b9f08a)}.stampicon.glass{background:#dff6ff}.stampicon.echo{background:#c58bff}
+.round.art{display:grid;place-items:center;background:#fffef8;overflow:hidden}.round.art svg{width:80%;height:80%}
+.levels{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}.levels span{display:grid;justify-items:center;background:#ffffff14;border-radius:10px;padding:6px 2px;line-height:1.15;opacity:.6}.levels span.on{opacity:1;background:#14513a}.levels small{font-size:12px;color:var(--dim)}.levels b{font:400 18px "Lilita One"}.levels i{font-style:normal;font-size:12px;color:#ff9aa4}
+.deal.fam.picked{outline:4px solid var(--win);outline-offset:3px}
+/* Heat, builds, Bump and run */
+.deal.thin:has(.cost){grid-template-columns:44px minmax(0,1fr) auto}
+.deal .round.hot{font:400 22px "Lilita One";color:#fff;background:#3d8a68;box-shadow:none}.round.hot.h1,.round.hot.h2{background:#e8a33d}.round.hot.h3,.round.hot.h4{background:#ef7a2f}.round.hot.h5,.round.hot.h6{background:#e2483a}.round.hot.h7,.round.hot.h8{background:linear-gradient(140deg,#c2185b,#6a1b9a)}
+.board .hb{font:400 12px "Lilita One";font-style:normal;background:#e2483a;color:#fff;border-radius:6px;padding:1px 5px;margin-left:4px}
+.builds{display:flex;flex-direction:column;gap:4px;font-size:14px;margin:6px 0}.builds span{padding:5px 9px;border-radius:9px;background:#ffffff14}.builds b{font-family:"Lilita One";font-weight:400}.b-long b{color:#8fdcff}.b-glass b{color:#e0c2ff}.b-gold b{color:#ffd23f}
+.card.r0:not(.dead){box-shadow:0 0 0 3px #7fe08a,0 4px 0 #0b3a27}

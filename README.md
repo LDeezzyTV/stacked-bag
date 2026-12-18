@@ -65,6 +65,14 @@ Every hole has two crowns, one for the fewest strokes and one for the most point
 ## When every club is too long
 Inside 200 yards the caddie trades your longest club for one from your bag that fits. Inside 100 you can also take a stroke and back up. Both are in `js/rules.js` under Dealing. They start with the December 19, 2026 daily, so older scores still check out.
 
+If nothing in your hand is within 15 yards of the right club inside 100 yards, the caddie also hands you a **Bump and run** (`pitch`, hidden from `Object.keys(CARDS)` so it never shows up in shops or bags). It goes the distance to the flag and ignores wind and lie, but it never drops in and the shot scores ×0.5. The swing still counts. It starts with Tours from `tour3-` and the December 20, 2026 daily.
+
+## Late game Tour (seeds starting `tour3-`)
+- **Club levels:** each level of Woods, Irons, Wedges or Putter adds ×0.2 to every shot with that family. Buy them in the shop, or take a free one at the 19th hole.
+- **Stamps:** Gold (+$2 a swing), Holo (+1 multi), Glass (×2, can shatter), Echo (fires twice). Caddies Goldie, Crystal, Holly and Rerun Ray build on them.
+- **Named builds:** cards with `build:` in `CARDS` (Long ball, Glass cannon, Gold rush). `BUILDS` has the names. They only turn up in `tour3-` runs.
+- **Heat 1 to 8:** clearing three courses opens the next Heat. The seed ends in `-h3` for Heat 3, so the server knows. The rules are in `HEAT` and `hot(S,n)` in `js/rules.js`. Tours from before keep their old rules and replay the same.
+
 The score server needs the same rules. `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
 
 ## Dice, the wheel and yesterday's course

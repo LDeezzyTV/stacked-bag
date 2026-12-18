@@ -50,7 +50,7 @@ export function merge(a,b,sameOwner){
   if(!b) return a; const o={...a}, later=(a.lastDone||'')>=(b.lastDone||'')?a:b;
   o.lastDone=later.lastDone; o.streak=a.lastDone===b.lastDone?Math.max(a.streak,b.streak):later.streak;
   const h=new Map; for(const x of [...(b.history||[]),...(a.history||[])]) if(!h.has(x.key)) h.set(x.key,x); o.history=[...h.values()].sort((x,y)=>x.key<y.key?-1:1).slice(-400);
-  o.played=Math.max(a.played||0,b.played||0,o.history.length); for(const k of ['bestPoints','bestHoles','bestTour']) o[k]=Math.max(a[k]||0,b[k]||0); o.rk=Math.max(a.rk||0,b.rk||0);
+  o.played=Math.max(a.played||0,b.played||0,o.history.length); for(const k of ['bestPoints','bestHoles','bestTour','heat']) o[k]=Math.max(a[k]||0,b[k]||0); o.rk=Math.max(a.rk||0,b.rk||0);
   o.bestDaily=[a.bestDaily,b.bestDaily].filter(x=>x!=null).sort((x,y)=>x-y)[0]??null; o.seen=a.seen||b.seen;
   const top=(x={},y={})=>{const t={...x};for(const k in y) t[k]=Math.max(t[k]||0,y[k]);return t}; o.tricks=top(a.tricks,b.tricks); o.tiers=top(a.tiers,b.tiers); o.best=(a.best?.points||0)>=(b.best?.points||0)?a.best:b.best;
   const n=S=>(S?.moves?.length||0)+(S?.phase==='over'?1e6:0);

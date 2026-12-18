@@ -28,6 +28,8 @@ const shade=(c,k)=>'#'+new T.Color(c).multiplyScalar(k).getHexString();
 /* ---------- Who looks like what ----------
    backdrop, skin, shirt, shorts, hat, hat colour, hair, hair colour, face, shirt pattern, second pattern colour, extra, eye colour */
 export const LOOK={
+  goldie:['#c9971f','#f0b48a','#ffd23f','#20242b','flat','#c9971f','curly','#8a4a1c','grin','chest','#fff0a8','chain','#5b3a1e'], crystal:['#5fc9d6','#f5c9a8','#e8fbff','#5fc9d6','','','long','#8fd8ff','calm','dots','#9fe8f0','beads','#2f6fa8'],
+  holly:['#c58bff','#9c6239','#ff8ab8','#7a3fb0','visor','#c58bff','bun','#17100b','shades','check','#9fe0ff','','#3a2416'], ray:['#3a6a8a','#e3a878','#f4f0ea','#3a6a8a','phones','#ff6a55','spike','#2a1a12','grin','stripe','#ff6a55','','#3c7d4f'],
   golfer:['#2f9e6a','#f0b48a','#ffcf33','#27407f','cap','#ffffff','short','#5b3418','grin','chest','#ffffff','','#2f6fa8'],
   bob:['#2b8a63','#f0b48a','#fff7dc','#2b8a63','cap','#ffd23f','short','#4a2c17','stache','banana','#ffd23f','','#5b3a1e'], dale:['#c9502f','#d99a6c','#3356a8','#d8c48f','cowboy','#b98a52','short','#6a3d1e','beard','plaid','#e8493a','','#3c7d4f'],
   skip:['#2388d9','#f2bd96','#ffffff','#23356b','cap','#23356b','short','#e8e4da','beard','stripe','#2388d9','','#2f6fa8'], juan:['#ff6a55','#c98a5a','#20242b','#e8e4da','','','short','#2a1a12','stache','zip','#ff6a55','chain','#5b3a1e'],
