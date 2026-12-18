@@ -51,18 +51,20 @@ async function load3D(){
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
     const st=new Stage(canvas,{calm,level:level()}); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; await breathe();
     const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
-    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); frames=0; if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready');
+    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready');
   }catch(e){ console.warn(e); canvas.hidden=true; document.body.classList.add('ready','flat') }
 }
 const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
-let last=0, slow=.016, frames=0, lag=0, capped=false, roomy=false;   // roomy = this device could handle nicer graphics
+let last=0, span=0, count=0, lag=0, calmFor=1.5, capped=false, roomy=false;   // roomy = this device could handle nicer graphics
 function loop(now){
   requestAnimationFrame(loop); const dt=Math.min(.1,(now-last)/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
-  // On Auto, drop the graphics a notch when a device can't keep up
-  if(D.level==='auto'&&!document.hidden&&++frames>40){ slow=slow*.97+dt*.03; if(dt>.034) lag++; if(frames%90===0){ if(D.auto>0&&lag>55){ D.auto--; capped=true; roomy=false; frames=0; stage.setLevel(D.auto); keep() } else if(slow<.0185&&lag<6&&D.auto<2&&!capped) roomy=true; lag=0 } }
+  // On Auto, drop a notch when most frames over a few seconds are slow, and try a nicer level when there is room to spare
+  if(D.level!=='auto'||document.hidden){ span=count=lag=0; return } if((calmFor-=dt)>0) return;
+  span+=dt; count++; if(dt>.034) lag++; if(span<3||count<5) return; const slow=lag/count, avg=span/count; span=count=lag=0;
+  if(slow>.6&&D.auto>0){ D.auto--; capped=true; roomy=false; calmFor=1.5; stage.setLevel(D.auto); keep() } else if(avg<.0185&&slow<.04&&D.auto<2&&!capped) roomy=true;
 }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; frames=0; if(jump){ canvas.classList.add('swap'); if(roomy){ roomy=false; D.auto++; stage.setLevel(D.auto); keep() } } stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump){ canvas.classList.add('swap'); if(roomy){ roomy=false; D.auto++; stage.setLevel(D.auto); keep() } } stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
 const fit=()=>{ const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96)) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
@@ -435,7 +437,7 @@ const DO={
   tell(b){const c=S.bag.find(c=>c.u==b.dataset.u);for(const x of $('sheet').querySelectorAll('.card'))x.setAttribute('aria-pressed',x===b);$('tell').textContent=CARDS[c.id].name+': '+about(c);sfx.tap()},
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
-  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;capped=false}frames=lag=0;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
+  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;capped=false}calmFor=1.5;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   async share(b){const t=shareText();try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
