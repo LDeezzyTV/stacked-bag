@@ -38,6 +38,11 @@ The swing is two taps, one for distance and one for direction, each scored 0 (pe
 - If `rules.js` changed, also redeploy the `score` function. If the two don't match, scores get refused.
 - If old rounds would play out differently, add 1 to `VERSION` in `rules.js`. That starts the all time and Tour boards fresh, and it changes that day's daily for anyone who hasn't finished, so do it late at night.
 
+## Portals (itch.io, CrazyGames, Poki)
+- `node tools/pack.mjs` makes `dist/stacked-bag.zip`, ready to upload. It leaves out accounts and online scores, so the game never contacts another site.
+- `js/portal.js` is the only file to touch for an ad SDK. Set `sdk.rewarded` and the Tour offers "Hit that shot again" and "Double it", once per course each. With no SDK there are no ad buttons.
+- A run that used a bonus stays off the leaderboard. The daily never offers one.
+
 ## Accounts
 
 Sign-ups, saves and scores live in a Supabase project called `stacked-bag`. The key in `js/online.js` is the public one and is safe in a public repo. The secret one never leaves Supabase.

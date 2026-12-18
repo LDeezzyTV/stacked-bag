@@ -4,6 +4,7 @@ import {sfx,sound} from './sound.js';
 import {art,icon,picture} from './art.js';
 import {FACES} from './faces.js';
 import * as Net from './online.js';
+import * as Portal from './portal.js';
 const {SITE,live}=Net;
 const {CARDS,CREW,WEATHER,WORLDS,BOSSES,NODES,EVENTS,TOUR,DAILY,TIERS,TRICKS,THEMES,MISHAPS}=R;
 
@@ -14,8 +15,9 @@ const signed=(v,s='')=>v>0?'+'+s+v:v<0?'−'+s+-v:'0', many=(n,w)=>n+' '+w+(n===
 const num=n=>{ if(n<1e6) return Math.round(n).toLocaleString('en-US'); const i=Math.min(4,Math.floor(Math.log10(n)/3)-2); return (n/10**(6+i*3)).toPrecision(3)+['M','B','T','Q','Qi'][i] };
 const mult=x=>x>=1000?num(x):String(+x.toFixed(x>=100?0:x>=10?1:2));
 const overUnder=d=>d===0?'Even par':Math.abs(d)+(d<0?' under':' over');
-const keyOf=t=>t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
-const today=()=>keyOf(new Date()), dayBefore=k=>{const [y,m,d]=k.split('-').map(Number);return keyOf(new Date(y,m-1,d-1))};
+// The daily changes at midnight UTC, so the whole world is always on the same one
+const keyOf=t=>new Date(t).toISOString().slice(0,10), DAY=864e5;
+const today=()=>keyOf(Date.now()), dayBefore=k=>keyOf(Date.parse(k)-DAY);
 const nameOf=(H,t)=>t==='water'?(H.world==='volcano'?'lava':H.world==='moon'?'goo':H.weather==='snow'?'ice':'water'):t==='trees'?({desert:'cactus',moon:'crystals',volcano:'burnt trees'}[H.world]||'trees'):t;
 const far=v=>v>20?Math.round(v/5)*5:v, sideways=v=>v?Math.abs(v)+(v<0?' left':' right'):'straight';
 const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
@@ -28,7 +30,7 @@ try{
   const now=localStorage.getItem('stackedbag.v4'), old=JSON.parse(localStorage.getItem('stackedbag.v3')||'null');
   if(now) Object.assign(D,JSON.parse(now)); else if(old) for(const k of ['lastDone','streak','played','owner','sound','fast']) D[k]=old[k]??D[k]; // scores were on another scale before
 }catch(e){}
-if(D.gfx!==2){ D.gfx=2; D.auto=matchMedia('(pointer:coarse)').matches?1:2 }   // older versions could get stuck on low after a slow start
+const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.res=1; D.auto=touch?1:2 }   // older versions could push a phone up to desktop graphics
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null;                       // S is the game on screen, or null on the menu
 const keep=()=>{ try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
@@ -39,7 +41,7 @@ function cloud(now){ if(!Net.me||D.owner!==Net.me.id) return; clearTimeout(cloud
 // After logging in: bring the account's progress together with this device's
 async function sync(){ const id=Net.me.id, theirs=await Net.pull(), other=D.owner&&D.owner!==id, mine=other?{...D,...blank()}:D; const m=Net.merge(mine,theirs,D.owner===id); for(const k of SAVED) D[k]=m[k]??D[k]; D.daily=fits(D.daily); D.tour=fits(D.tour); D.owner=id; keep(); cloud(true); await post().catch(()=>{}) }
 // Send any finished round that isn't on the board yet
-async function post(){ if(!Net.me?.name) return; let err; for(const k of ['daily','tour']){ const G=D[k]; if(!fits(G)||G.phase!=='over'||G.sent||!G.moves||(k==='tour'&&!G.done)) continue; try{ await (k==='daily'?Net.postDaily(G):Net.postTour(G)); G.sent=true }catch(e){ if(e.code===400) G.sent='no'; err=e } } keep(); cloud(); if(err) throw err }
+async function post(){ if(!Net.me?.name) return; let err; for(const k of ['daily','tour']){ const G=D[k]; if(!fits(G)||G.phase!=='over'||G.sent||G.helped||!G.moves||(k==='tour'&&!G.done)) continue; try{ await (k==='daily'?Net.postDaily(G):Net.postTour(G)); G.sent=true }catch(e){ if(e.code===400) G.sent='no'; err=e } } keep(); cloud(); if(err) throw err }
 const streak=()=>D.lastDone===today()||D.lastDone===dayBefore(today())?D.streak:0;
 sound.on=D.sound;
 
@@ -49,23 +51,26 @@ let stage=blankStage(); const level=()=>D.level==='auto'?D.auto:+D.level, canvas
 async function load3D(){
   try{
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
-    const st=new Stage(canvas,{calm,level:level()}); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; await breathe();
+    const st=new Stage(canvas,{calm,level:level()}); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; await breathe();
     const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
-    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready');
+    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready'); Portal.sdk.loaded();
   }catch(e){ console.warn(e); canvas.hidden=true; document.body.classList.add('ready','flat') }
 }
 const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
-let last=0, span=0, count=0, lag=0, calmFor=1.5, capped=false, roomy=false;   // roomy = this device could handle nicer graphics
+let last=0, span=0, count=0, calmFor=1.5, before=0, stuck=false;
 function loop(now){
-  requestAnimationFrame(loop); const dt=Math.min(.1,(now-last)/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
-  // On Auto, drop a notch when most frames over a few seconds are slow, and try a nicer level when there is room to spare
-  if(D.level!=='auto'||document.hidden){ span=count=lag=0; return } if((calmFor-=dt)>0) return;
-  span+=dt; count++; if(dt>.034) lag++; if(span<3||count<5) return; const slow=lag/count, avg=span/count; span=count=lag=0;
-  if(slow>.6&&D.auto>0){ D.auto--; capped=true; roomy=false; calmFor=1.5; stage.setLevel(D.auto); keep() } else if(avg<.0185&&slow<.04&&D.auto<2&&!capped) roomy=true;
+  requestAnimationFrame(loop); const gap=now-last; if(gap<9.5||(gap<60&&!$('sheet').hidden)) return;   // 60 a second is plenty on a 120 Hz screen, and less behind a menu
+  const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
+  // On Auto, aim for 60: first draw fewer pixels, then drop a level. If fewer pixels didn't help, put them back
+  if(D.level!=='auto'||stuck||!$('sheet').hidden){ span=count=0; return } if((calmFor-=dt)>0) return;
+  span+=dt; count++; if(span<1.5||count<5) return; const avg=span/count; span=count=0; if(avg<.0205){ before=0; return }
+  const helped=!before||avg<before*.93; calmFor=.6; before=avg;
+  if(helped&&D.res>.66) D.res=+(D.res*.86).toFixed(2); else if(D.auto>0&&avg>.026&&(avg<.0328||avg>.0345)){ D.auto--; D.res=1; before=0; calmFor=1.5; stage.setLevel(D.auto) } else{ stuck=true; if(!helped) D.res=1 }   // a steady 30 means the phone is saving battery
+  stage.setRes(D.res); keep();
 }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump){ canvas.classList.add('swap'); if(roomy){ roomy=false; D.auto++; stage.setLevel(D.auto); keep() } } stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
-const fit=()=>{ const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96)) };
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+const fit=()=>{ const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96),panel.classList.contains('home')?0:panel.offsetHeight*(panel.classList.contains('play')?.86:1)-26) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
 /* ---------- Little builders ---------- */
@@ -84,14 +89,16 @@ const chips=a=>`<dl class="chips">${a.map(([t,v,c=''])=>`<div class="${c}"><dt>$
 const tierTag=t=>`<em class="tier t${t}">${TIERS[t].name}</em>`;
 const marks=h=>h.log.map(l=>`<i class="t${l.tier<0?'x':l.tier}" title="${l.tier<0?'Lost ball':TIERS[l.tier].name}"></i>`).join('');
 let toastT; function toast(big,small='',cls='',ms=1500){ const t=$('toast'); t.className=''; void t.offsetWidth; t.innerHTML=`<b>${esc(big)}</b>`+(small?`<span>${small.includes('<')?small:esc(small)}</span>`:''); t.style.setProperty('--ms',ms+'ms'); t.className='show '+cls; clearTimeout(toastT); toastT=setTimeout(()=>{t.className='';t.textContent=''},calm?1800:ms) }
-const untilNext=()=>{ const n=new Date(), m=Math.ceil((new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n)/6e4); return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m' };
+const untilNext=()=>{ const m=Math.ceil((DAY-Date.now()%DAY)/6e4); return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m' };
 const put=(cls,html)=>{ panel.className=cls; panel.innerHTML=html; panel.scrollTop=0; $('top').className=cls==='home'?'home':''; fit() };
 const houses={}, house=k=>houses[k]??=R.houseScore(k);
 // Working out the house pro's round takes a moment, so it happens off to the side
 const houseLater=k=>houses[k]!=null?Promise.resolve(houses[k]):new Promise(ok=>{ try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{houses[k]=e.data;w.terminate();ok(e.data)}; w.onerror=()=>setTimeout(()=>ok(house(k)),400); w.postMessage(k) }catch(e){ setTimeout(()=>ok(house(k)),400) } });
 
 /* ---------- Drawing the right screen ---------- */
+let inPlay=false;
 function render(){
+  const on=S?.phase==='play'&&!!S.teed; if(on!==inPlay) Portal.sdk.playing(inPlay=on);
   const ph=S?.phase??'home'; $('clock').hidden=true; $('chain').hidden=true;
   $('side').innerHTML=S?`<button class="round" data-do="bag" aria-label="Your bag, ${S.bag.length} cards">${icon('bag')}<em>${S.bag.length}</em></button><button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:live()?(Net.me?`<button id="acct" class="in" data-do="account" aria-label="Your account">${face(CREW[Net.me.face]?Net.me.face:'bob')}</button>`:'<button id="acct" data-do="account">Sign up</button>'):'';
   $('crew').innerHTML=S&&ph!=='over'?S.crew.map(id=>`<button data-tip="${id}" aria-label="${CREW[id].name}: ${CREW[id].text}">${face(id)}</button>`).join(''):'';
@@ -145,7 +152,7 @@ function playing(){
   put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],['Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'0':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
     <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span id="focus"></span><span id="score"></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
-    <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>`);
+    <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${again()}`);
   if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; tossing=false; update(); if(daily) startClock();
 }
 // Where the multi comes from, apart from the trick shots that get their own tag
@@ -209,9 +216,9 @@ async function meter(us){
   const W=R.swingOf(S,us), aim=S.aim, sec=S.left??0, lane=(id,n,a,b)=>`<div class="lane" id="${id}"><b>${n}</b><div class="bar ${W.shake&&!calm?'quake':''}"><i class="zones"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`; busy=true; update();
   $('fuel').hidden=$('line').hidden=true; $('hand').outerHTML=`<div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div>`; panel.querySelector('.row').innerHTML='<button class="go swingnow" id="swing" style="grid-column:1/-1">Swing!</button>'; fit();
   const one=(el,mid)=>new Promise(done=>{
-    const needle=el.querySelector('.needle'), zones=el.querySelector('.zones'), t0=performance.now(); let over=false, x=0; el.classList.add('on');
+    const needle=el.querySelector('.needle'), zones=el.querySelector('.zones'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false, x=0; el.classList.add('on');
     const look=n=>{ const t=(n-t0)/1000, q=(n-t0)/W.pass, f=q%2, l=f<1?f:2-f, c=mid+(W.wander||0)*.075*Math.sin(t*2.3+mid*9); return [W.slide?.5-.5*Math.cos(l*Math.PI):l,q,c] };
-    const paint=n=>{ const [v,q,c]=look(n), t=(n-t0)/1000; needle.style.left=v*100+'%'; needle.style.opacity=W.blink&&t%.85>.62?0:1; if(W.wander||!zones.style.length) zones.style.cssText=`--c:${c*100}%;--p:${W.pure*100}%`; if(W.hide) zones.style.opacity=Math.max(.06,1-Math.max(0,t-.45)*1.6); return q };
+    const paint=n=>{ const [v,q,c]=look(n), t=(n-t0)/1000; needle.style.transform=`translateX(${v*wide}px)`; needle.style.opacity=W.blink&&t%.85>.62?0:1; if(W.wander||!zones.style.length) zones.style.cssText=`--c:${c*100}%;--p:${W.pure*100}%`; if(W.hide) zones.style.opacity=Math.max(.06,1-Math.max(0,t-.45)*1.6); return q };
     const end=n=>{ if(over||n-t0<90) return; over=true; removeEventListener('keydown',key); $('swing')?.removeEventListener('pointerdown',tap); const [v,q,c]=look(n), d=v-c, a=Math.abs(d), lv=q>6?3:a<=W.pure?0:a<=W.pure+.085?1:a<=W.pure+.2?2:3; paint(n); needle.style.opacity=1; zones.style.opacity=1; el.classList.remove('on'); el.classList.add('done','l'+lv); lv?sfx.tap():sfx.lift(); done(lv*(d<0?-1:1)||0) };
     const tap=e=>{e.preventDefault();end(performance.now())}, key=e=>{ if(e.code==='Space'||e.code==='Enter') tap(e) }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',tap);
     const go=n=>{ if(over||!needle.isConnected) return; paint(Math.max(n,t0))>6?end(n):requestAnimationFrame(go) }; requestAnimationFrame(go) });
@@ -244,8 +251,13 @@ async function shout(p,fresh){
   const got=[p.f?`+${num(p.f)} flair`:'',p.m?`${p.m>0?'+':'−'}${mult(Math.abs(p.m))} multi`:'',p.xm!==1?`×${mult(p.xm)}`:''].filter(Boolean).join(', ');
   toast(TIERS[t].name+(t>=3?'!':''),`${p.tricks.map(id=>`<em class="trick ${fresh.includes(id)?'fresh':''}">${fresh.includes(id)?'New: ':''}${TRICKS[id].name}</em>`).join('')}<i>${got}</i>`,'shout t'+t,hold); await wait(calm?0:(D.fast?.5:.72)*hold);
 }
+// Rewards for watching an ad. Only on the Tour, once per course each, and that run stays off the leaderboard
+let undo=null;             // the game as it was before the last shot
+const canUndo=()=>Portal.ads()&&undo&&S?.mode==='tour'&&S.mullAct!==S.act, canDouble=()=>Portal.ads()&&S.mode==='tour'&&S.beat&&S.doubleAct!==S.act;
+const bonus=(k,t)=>`<button class="text" data-do="${k}">${t} <small>(watch an ad)</small></button>`, again=()=>canUndo()?bonus('mulligan','Hit that shot again'):'';
+async function reward(ask){ busy=true; const on=sound.on; sound.on=false; sfx.weather(''); let ok=false; try{ok=await ask()}catch(e){console.warn('ad',e)} sound.on=on; sfx.weather(on?stage.H?.weather:''); busy=false; return ok }
 async function shoot(us,o){
-  busy=true; clearInterval(clockT); $('clock').hidden=true; const from=R.here(S), H=S.hole, p=R.plan(S,us,o,true), power=Math.min(1,p.carry/280);
+  undo=Portal.ads()&&S.mode==='tour'?structuredClone(S):null; busy=true; clearInterval(clockT); $('clock').hidden=true; const from=R.here(S), H=S.hole, p=R.plan(S,us,o,true), power=Math.min(1,p.carry/280);
   stage.hideAim(); stage.setTrail?.(p.tier); panel.classList.add('away'); fit(); stage.hold(CARDS[p.cards.find(R.isClub).id].art);
   const cheer=p.by.filter(b=>S.crew.includes(b)); if(cheer.length) stage.cheer(cheer);
   setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(power); $('chain').hidden=true; sfx.hit(power); if(p.tier>=3) stage.hitFx=.7; stage.burst(from,'grass',8); let start=from, wow=p.tier>=4&&!D.fast;
@@ -292,18 +304,18 @@ function tally(then){
 }
 function scored(){
   holeHead(); const tour=S.mode==='tour'; if(tour) $('sub').innerHTML=$('sub').textContent+ballsRow(S.balls);
-  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>`:`<button class="go" data-do="next">${S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
+  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>${canDouble()?bonus('double',`Double it to $${S.earned*2}`):S.beat?'':again()}`:`<button class="go" data-do="next">${S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
 }
 // The best single shot of the round, for bragging
 function bestShot(){ let b=null; S.holes.forEach((h,i)=>h.log.forEach(l=>{ const v=l.tier<0?-1:l.m+(l.xm-1)*2; if(l.tier>=1&&(!b||v>b.v)) b={...l,v,hole:i+1} })); return b }
 const boast=b=>b?`<div class="brag">${tierTag(b.tier)}<span>Best shot: ${b.carry} yards on hole ${b.hole}.${b.tricks.length?` ${listOf(b.tricks.map(t=>TRICKS[t].name))}.`:''}</span></div>`:'';
 function ended(){
-  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(S.mode==='daily') return dailyCard();
+  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(!S.told){ S.told=true; keep(); Portal.onRunComplete({mode:S.mode,points:S.points,holes:S.holes.length,toPar:R.toPar(S)}) } if(S.mode==='daily') return dailyCard();
   heading('The Tour',WORLDS[S.map.world].name); const H=S.hole;
   put('',`<h2 class="big">${S.quit?'Called it a day':'Out of balls'}</h2><p>${!S.quit&&S.result?`You needed ${num(S.cut)} on a ${BOSSES[H.boss]?BOSSES[H.boss].name.replace('The ','')+' ':''}${WEATHER[H.weather].name.toLowerCase()} hole and got ${num(S.result.total)}. `:''}You played ${many(S.done,'hole')} and cleared ${many(S.act,'course')}.</p>
     <div class="total"><strong>${num(S.points)} points</strong></div><p class="dim mid">${S.points>=D.bestTour?'Your best Tour yet.':`Your best is ${num(D.bestTour)}.`}</p>
     ${S.crew.length?`<div class="crewrow">${S.crew.map(face).join('')}</div>`:''}${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="newtour">New Tour</button></div>`);
+    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="newtour">New Tour</button></div>${S.quit?'':again()}`);
   if(live()) standing();
 }
 function dailyCard(){
@@ -315,7 +327,7 @@ function dailyCard(){
   if(live()) standing();
 }
 async function standing(){
-  const el=$('standing'), daily=S.mode==='daily'; if(!el) return;
+  const el=$('standing'), daily=S.mode==='daily'; if(!el) return; if(S.helped){ el.innerHTML='<p class="dim">Runs with an ad bonus stay off the leaderboard.</p>'; return fit() }
   if(!Net.me?.name){ el.innerHTML=`<div class="join"><span><b>Save your score</b>Get on the leaderboard and keep your streak on any phone.</span><button class="alt" data-do="account">${Net.me?'Pick a name':'Sign up'}</button></div>`; return fit() }
   if(!daily&&!S.done) return; const G=S;
   if(!S.sent){ el.innerHTML='<p class="dim">Saving your score&hellip;</p>'; try{ await post() }catch(e){ if(S!==G||!$('standing')) return; $('standing').innerHTML=`<p class="dim">${esc(e.message)}</p>${e.code===400?'':'<button class="text" data-do="retry">Try again</button>'}`; return fit() } }
@@ -411,11 +423,13 @@ document.addEventListener('submit',async e=>{
 function pauseSheet(){ sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
 
 /* ---------- Buttons ---------- */
-const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){offerPending=null;picked=null}return ok};
-const startTour=()=>{S=R.newTour('tour-'+Date.now()+'-'+rnd(1e6));offerPending=picked=null;go()};
+const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){undo=offerPending=null;picked=null}return ok};
+const startTour=()=>{S=R.newTour('tour-'+Date.now()+'-'+rnd(1e6));undo=offerPending=picked=null;go()};
 const DO={
   daily(){const k=today();S=fits(D.daily)?.key===k?D.daily:R.newDaily(k);go()}, tour(){if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
-  home(){shut();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
+  async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
+  home(){undo=null;shut();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
@@ -437,7 +451,7 @@ const DO={
   tell(b){const c=S.bag.find(c=>c.u==b.dataset.u);for(const x of $('sheet').querySelectorAll('.card'))x.setAttribute('aria-pressed',x===b);$('tell').textContent=CARDS[c.id].name+': '+about(c);sfx.tap()},
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
-  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;capped=false}calmFor=1.5;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
+  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;D.res=1;before=0;stuck=false;if(D.level==='auto')D.auto=touch?1:2;calmFor=1.5;stage.setRes(1);stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   async share(b){const t=shareText();try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
@@ -460,5 +474,5 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; render() };
 hot?.ready?hot.ready(boot):boot(hot?.data);
-if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net};
+if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,today,untilNext};
 load3D();

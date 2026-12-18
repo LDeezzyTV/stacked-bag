@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "deny": ["Read(./node_modules/**)", "Read(./dist/**)", "Read(./.git/**)", "Read(./vendor/**)", "Read(./fonts/**)", "Read(./img/**)", "Read(./supabase/functions/score/rules.js)"]
+  }
+}

@@ -1,0 +1,9 @@
+# Nothing in here is worth reading to work on the game
+node_modules/
+dist/
+.git/
+vendor/
+fonts/
+img/
+# An exact copy of js/rules.js, made by tools/ready.mjs
+supabase/functions/score/rules.js

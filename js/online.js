@@ -1,7 +1,7 @@
 // Accounts, saved progress and leaderboards. The key below is the public one and is meant to be seen.
 export const SITE={ api:'https://bcjxkpurktjrbzepuikb.supabase.co', key:'sb_publishable_-P700T0RyDXUNqvUxmGOSA_9Hv2ZF6S', url:'https://ldeezzytv.github.io/stacked-bag/' };
 // Accounts only work on the real website. Anywhere else the game saves to the device.
-export const live=()=>location.hostname===new URL(SITE.url).hostname||location.hostname==='localhost';
+export const live=()=>!document.documentElement.dataset.portal&&(location.hostname===new URL(SITE.url).hostname||location.hostname==='localhost');
 export let me=null;                       // {id, email, name, face}. name is missing until they pick one
 let sb=null, tell=()=>{};
 const oops=(m,code)=>Object.assign(Error(m),{code});

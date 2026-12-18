@@ -89,32 +89,36 @@ function clump(d,k,seed){
   soften(g); for(let i=0;i<p.count;i++){ v.fromBufferAttribute(p,i).normalize(); const x=n.getX(i)*.6+v.x*.4, y=n.getY(i)*.6+v.y*.4, z=n.getZ(i)*.6+v.z*.4, l=Math.hypot(x,y,z); n.setXYZ(i,x/l,y/l,z/l) } return g }
 // Share normals between touching faces, so a lumpy shape is shaded as one soft surface and not as flat tiles
 function soften(g){ g.computeVertexNormals(); const p=g.attributes.position, n=g.attributes.normal, at=new Map, key=i=>`${Math.round(p.getX(i)*500)},${Math.round(p.getY(i)*500)},${Math.round(p.getZ(i)*500)}`; for(let i=0;i<p.count;i++){ const k=key(i), v=at.get(k)||[0,0,0]; v[0]+=n.getX(i); v[1]+=n.getY(i); v[2]+=n.getZ(i); at.set(k,v) } for(let i=0;i<p.count;i++){ const v=at.get(key(i)), l=Math.hypot(...v)||1; n.setXYZ(i,v[0]/l,v[1]/l,v[2]/l) } return g }
-const shapes={}, rbox=(w,h,d,r=.12,s=2)=>shapes[[w.toFixed(1),h.toFixed(1),d.toFixed(1),r,s]]??=new RoundedBoxGeometry(w,h,d,s,Math.min(r,w/2,h/2,d/2));
+const shapes={}, roundBox=(w,h,d,r=.12,s=2)=>shapes[[w.toFixed(1),h.toFixed(1),d.toFixed(1),r,s]]??=new RoundedBoxGeometry(w,h,d,s,Math.min(r,w/2,h/2,d/2));
 function lumpy(g,k,seed){ const p=g.attributes.position; for(let i=0;i<p.count;i++){ const x=p.getX(i),y=p.getY(i),z=p.getZ(i), n=1+(noise(x*2.1+seed,y*2.1+z*1.7+seed)-.5)*k; p.setXYZ(i,x*n,y*n,z*n) } return soften(g) }
 // Darker underneath, brighter on top, with a little speckle: fakes the shade inside a tree
 function grade(g,lo=.5,hi=1.16,spk=.16){ const p=g.attributes.position,c=g.attributes.color; let a=1e9,b=-1e9; for(let i=0;i<p.count;i++){a=Math.min(a,p.getY(i));b=Math.max(b,p.getY(i))} for(let i=0;i<p.count;i++){ const k=mix(lo,hi,Math.pow((p.getY(i)-a)/(b-a||1),.8))+(hash2(Math.round(p.getX(i)*9),Math.round((p.getY(i)+p.getZ(i))*9))-.5)*spk; c.setXYZ(i,c.getX(i)*k,c.getY(i)*k,c.getZ(i)*k) } return g }
-const palmLeaf=(()=>{ const g=new T.PlaneGeometry(.8,3.1,6,9); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i)+1.55, u=p.getX(i)/.4, w=Math.sin(Math.min(1,y/3.1*.92+.08)*Math.PI)**.6, cut=1-.28*(Math.round(y*5.4)%2)*Math.abs(u); p.setXYZ(i,p.getX(i)*w*cut,.6*Math.sin(y*.75)-y*y*.125-Math.abs(p.getX(i))*.42,y*.93) } g.computeVertexNormals(); return g })();
+const palmOf=(a,b)=>{ const g=new T.PlaneGeometry(.8,3.1,a,b); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const y=p.getY(i)+1.55, u=p.getX(i)/.4, w=Math.sin(Math.min(1,y/3.1*.92+.08)*Math.PI)**.6, cut=1-.28*(Math.round(y*5.4)%2)*Math.abs(u); p.setXYZ(i,p.getX(i)*w*cut,.6*Math.sin(y*.75)-y*y*.125-Math.abs(p.getX(i))*.42,y*.93) } g.computeVertexNormals(); return g }, palmLeaf=palmOf(6,9), palmFlat=palmOf(2,3);
 const rocks=(a)=>a.map(([x,y,z,s,k])=>part(lumpy(ico(s>.7?3:2),.62,k),W,[x,y,z],[0,k,0],[s*1.2,s*.8,s]));
 const TREES={
   round:(q=0)=>[{leaf:[part(clump(2+q,.42,1),W,[0,3.5,0],[0,0,0],[1.5,1.3,1.45]),part(clump(2+q,.4,5),W,[1,2.95,.35],[0,1,0],[.98,.85,.98]),part(clump(2+q,.4,9),W,[-.95,3.05,-.3],[0,2,0],[1.05,.9,1]),part(clump(1+q,.4,3),W,[.15,4.5,.1],[0,3,0],[.98,.8,.95]),part(clump(1+q,.4,7),W,[-.3,2.85,.95],[0,0,0],[.85,.7,.8]),part(clump(1+q,.4,11),W,[.45,3.1,-1],[0,0,0],[.9,.75,.85])],wood:[part(cyl(.15,.34,2.9,10),W,[0,1.35,0]),part(cyl(.07,.12,1.1,7),W,[.45,2.3,.1],[0,0,-.75]),part(cyl(.07,.12,1,7),W,[-.42,2.35,-.1],[0,0,.75]),part(new T.ConeGeometry(.5,.5,9),W,[0,.14,0])]},
     {leaf:[part(clump(2+q,.45,21),W,[0,3.2,0],[0,0,0],[1.05,1.5,1.05]),part(clump(2+q,.4,25),W,[.25,4.6,.1],[0,1,0],[.78,1,.78]),part(clump(1+q,.4,29),W,[-.45,2.5,.35],[0,2,0],[.75,.75,.75])],wood:[part(cyl(.12,.26,2.4,9),W,[0,1.1,0]),part(new T.ConeGeometry(.4,.4,9),W,[0,.1,0])]}],
   pine:(q=0)=>[{leaf:[0,1,2,3,4].map(i=>part(cyl(.05,1.55-i*.27,1.35,11+q*6),W,[0,1.7+i*.88,0],[0,i,.02*(i%2)])),wood:[part(cyl(.16,.28,1.4,9),'#5d4330',[0,.6,0]),...[0,1,2,3,4].map(i=>part(cyl(.02,1.2-i*.21,.72,11+q*6),W,[0,2.1+i*.89,0],[0,i,.02*(i%2)],[1.03,1,1.03]))],own:true},
     {leaf:[0,1,2,3].map(i=>part(cyl(.05,1.1-i*.22,1.2,10+q*6),W,[0,1.2+i*.78,0],[0,i,0])),wood:[part(cyl(.12,.2,1,8),'#5d4330',[0,.4,0]),...[0,1,2,3].map(i=>part(cyl(.02,.84-i*.17,.6,10+q*6),W,[0,1.56+i*.79,0],[0,i,0],[1.03,1,1.03]))],own:true}],
-  palm:()=>[{leaf:[...Array.from({length:10},(_,i)=>part(palmLeaf,W,[1.02,5.15,0],[.12*(i%2),i/10*Math.PI*2,0])),...Array.from({length:5},(_,i)=>part(palmLeaf,W,[1.02,5.3,0],[-.35,i/5*Math.PI*2+.4,0],[.8,.8,.8]))],wood:[...Array.from({length:9},(_,i)=>part(cyl(.16-i*.006,.215-i*.007,.64,10),W,[.04+i*i*.0165,.3+i*.6,0],[0,0,-.04-i*.037])),...[0,1,2].map(i=>part(ico(1),'#8a5432',[1.02+Math.cos(i*2.1)*.24,4.95,Math.sin(i*2.1)*.24],[0,0,0],.17))],two:true}],
+  palm:(q=0)=>[{leaf:[...Array.from({length:10},(_,i)=>part(q<0?palmFlat:palmLeaf,W,[1.02,5.15,0],[.12*(i%2),i/10*Math.PI*2,0])),...Array.from({length:5},(_,i)=>part(q<0?palmFlat:palmLeaf,W,[1.02,5.3,0],[-.35,i/5*Math.PI*2+.4,0],[.8,.8,.8]))],wood:[...Array.from({length:9},(_,i)=>part(cyl(.16-i*.006,.215-i*.007,.64,10),W,[.04+i*i*.0165,.3+i*.6,0],[0,0,-.04-i*.037])),...[0,1,2].map(i=>part(ico(1),'#8a5432',[1.02+Math.cos(i*2.1)*.24,4.95,Math.sin(i*2.1)*.24],[0,0,0],.17))],two:true}],
   cactus:(q=0)=>[{leaf:[part(ribbed(.48,3.1,q),W,[0,1.75,0]),part(ribbed(.28,1.3,q),W,[1.05,2.45,0]),part(new T.CapsuleGeometry(.25,.5,3,9),W,[.62,1.85,0],[0,0,Math.PI/2]),part(ribbed(.26,1.1,q),W,[-.98,2.05,0]),part(new T.CapsuleGeometry(.23,.4,3,9),W,[-.58,1.55,0],[0,0,Math.PI/2])],wood:[...rocks([[1.9,.2,.8,.62,4],[-1.5,.12,-.6,.42,8]]),part(ico(1),'#ff6a8a',[0,3.5,0],[0,0,0],[.22,.16,.22])]},
     {leaf:[part(ico(2),W,[0,.55,0],[0,0,0],[.75,.62,.75]),part(ico(2),W,[.75,.35,.35],[0,0,0],[.45,.38,.45])],wood:[part(ico(1),'#ffd23f',[0,1.18,0],[0,0,0],[.24,.14,.24]),...rocks([[-.95,.1,.4,.4,3]])]}],
   burnt:()=>[{leaf:rocks([[1.8,.45,.4,.95,2],[-1.4,.25,-.7,.62,6]]),wood:[part(cyl(.1,.34,3.6,8),W,[0,1.7,0],[0,0,.06]),part(cyl(.05,.12,1.7,6),W,[.62,3,0],[0,0,-.8]),part(cyl(.04,.1,1.5,6),W,[-.62,3.4,.1],[.2,0,.75]),part(cyl(.03,.08,1.1,6),W,[.1,3.9,-.4],[-.6,0,.1]),part(cyl(.02,.05,.8,5),W,[1.35,3.55,.1],[.2,0,-.3]),part(cyl(.02,.05,.7,5),W,[-1.2,4,.2],[0,0,.2])]},{leaf:rocks([[0,.5,0,1.2,12],[1,.2,.5,.6,14]]),wood:[part(new T.ConeGeometry(.3,1.5,6),W,[-.6,.6,-.5],[.1,0,.2])]}],
   crystal:()=>[{leaf:[[0,0,0,1.15,0],[.7,0,.2,.7,-.35],[-.6,0,.1,.8,.3],[.1,0,-.6,.6,.1],[.35,0,.55,.45,-.2]].map(([x,,z,s,q])=>part(new T.CylinderGeometry(0,.42*s,2.6*s,6),W,[x,s*1.5,z],[q*.5,x,q])).concat([[0,0,0,1.15,0],[.7,0,.2,.7,-.35],[-.6,0,.1,.8,.3]].map(([x,,z,s,q])=>part(new T.CylinderGeometry(.42*s,.34*s,.5*s,6),W,[x,.1,z],[q*.5,x,q]))),wood:rocks([[1.5,.15,-.6,.72,4],[-1.5,.05,.5,.46,7]]),shiny:true},{leaf:[part(new T.CylinderGeometry(0,.22,1.3,6),W,[0,.6,0],[.1,0,.2])],wood:rocks([[0,.35,0,1.1,21],[1.2,.1,.5,.5,23]]),shiny:true}]
 };
-function ribbed(r,h,q=0){ const g=new T.CapsuleGeometry(r,Math.max(.1,h-2*r),q?6:4,q?28:14), p=g.attributes.position; for(let i=0;i<p.count;i++){ const a=Math.atan2(p.getZ(i),p.getX(i)), k=1+Math.cos(a*7)*.09; p.setX(i,p.getX(i)*k); p.setZ(i,p.getZ(i)*k) } g.computeVertexNormals(); return g }
+function ribbed(r,h,q=0){ const g=new T.CapsuleGeometry(r,Math.max(.1,h-2*r),q>0?6:q<0?2:4,q>0?28:q<0?6:14), p=g.attributes.position; for(let i=0;i<p.count;i++){ const a=Math.atan2(p.getZ(i),p.getX(i)), k=1+Math.cos(a*7)*.09; p.setX(i,p.getX(i)*k); p.setZ(i,p.getZ(i)*k) } g.computeVertexNormals(); return g }
 // A hipped roof with soft edges
 const roofGeo=(()=>{ const g=new T.SphereGeometry(1,40,16,0,Math.PI*2,0,Math.PI/2), p=g.attributes.position; for(let i=0;i<p.count;i++){ const x=p.getX(i),y=p.getY(i),z=p.getZ(i), m=Math.max(Math.abs(x),Math.abs(z))||1, l=Math.hypot(x,z)||1, r=Math.hypot(x,z), k=mix(1,l/m,.86)*Math.min(1,(1-Math.acos(clamp(r))*0)); const t=1-y, w=Math.pow(clamp(t*1.02),.96); p.setXYZ(i,x/l*k*w,y,z/l*k*mix(w,1,.34)) } return soften(g) })();
+// Simple stand-ins that only cast a shadow. The real models are far too detailed to draw a second time from the sun
+const ghostMat=new T.ShaderMaterial({vertexShader:'void main(){ gl_Position=vec4(2.,2.,2.,1.); }',fragmentShader:'void main(){ gl_FragColor=vec4(0.); }'});
+const ghost=(geo,n)=>{ const g=n?new T.InstancedMesh(geo,ghostMat,n):new T.Mesh(geo,ghostMat); g.castShadow=true; g.frustumCulled=!n; return g };
+const hip=new T.ConeGeometry(Math.SQRT2,1,4).rotateY(Math.PI/4).translate(0,.5,0), box1=new T.BoxGeometry(1,1,1), caddieShade=merge([part(new T.CapsuleGeometry(.5,.8,3,10),W,[0,1.25,0]),part(new T.SphereGeometry(.86,14,10),W,[0,2.92,0]),...[-1,1].flatMap(k=>[part(new T.CapsuleGeometry(.13,.7,2,6),W,[.62*k,1.3,0],[0,0,.2*k]),part(new T.CapsuleGeometry(.17,.4,2,6),W,[.24*k,.35,0])])]);
 // Little things on the ground, per world
 const petal=(c,n=5)=>[...Array.from({length:n},(_,i)=>part(ico(0),c,[Math.cos(i/n*6.28)*.11,.34,Math.sin(i/n*6.28)*.11],[0,0,0],[.085,.035,.085])),part(ico(0),'#ffd23f',[0,.36,0],[0,0,0],.055),part(cyl(.015,.02,.34,4),'#3f8f38',[0,.17,0])];
 const BITS={
-  meadow:[petal('#ffffff'),petal('#ff7aa8'),[part(clump(3,.5,2),'#4fa348',[0,.35,0],[0,0,0],[.75,.55,.7]),part(clump(3,.5,4),'#5cb352',[.5,.25,.2],[0,0,0],[.5,.4,.45])]], sakura:[petal('#ff9ac2'),petal('#ffffff'),[part(clump(3,.5,2),'#f49ac0',[0,.35,0],[0,0,0],[.75,.55,.7])]],
-  coast:[petal('#ff6a55'),[part(clump(3,.5,6),'#5aa84c',[0,.3,0],[0,0,0],[.8,.5,.7])],[part(lumpy(ico(3),.5,3),'#e9d9b8',[0,.15,0],[0,0,0],[.5,.3,.4])]], desert:[rocks([[0,.2,0,.6,3],[.7,.1,.3,.3,5]]).map(q=>({...q,color:'#c9744a'})),petal('#ff7a5a',6)], alpine:[rocks([[0,.25,0,.75,3],[.8,.1,.3,.4,5]]).map(q=>({...q,color:'#8fa0b4'})),[part(clump(3,.3,5),'#f7fbff',[0,.15,0],[0,0,0],[.9,.35,.8])]],
-  autumn:[[part(cyl(.07,.1,.3,8),'#f4ead8',[0,.15,0]),part(new T.SphereGeometry(1,18,9,0,6.3,0,1.6),'#d93a22',[0,.28,0],[0,0,0],[.24,.2,.24])],[part(clump(3,.5,2),'#c9702f',[0,.3,0],[0,0,0],[.75,.5,.7])],rocks([[0,.18,0,.5,9]]).map(q=>({...q,color:'#8a8070'}))], volcano:[rocks([[0,.25,0,.8,3],[.8,.1,.3,.4,5]]).map(q=>({...q,color:'#33282e'})),[part(lumpy(ico(3),.5,4),'#ff6a1a',[0,.08,0],[0,0,0],[.42,.16,.35])]],
+  meadow:[petal('#ffffff'),petal('#ff7aa8'),[part(clump(2,.5,2),'#4fa348',[0,.35,0],[0,0,0],[.75,.55,.7]),part(clump(2,.5,4),'#5cb352',[.5,.25,.2],[0,0,0],[.5,.4,.45])]], sakura:[petal('#ff9ac2'),petal('#ffffff'),[part(clump(2,.5,2),'#f49ac0',[0,.35,0],[0,0,0],[.75,.55,.7])]],
+  coast:[petal('#ff6a55'),[part(clump(2,.5,6),'#5aa84c',[0,.3,0],[0,0,0],[.8,.5,.7])],[part(lumpy(ico(3),.5,3),'#e9d9b8',[0,.15,0],[0,0,0],[.5,.3,.4])]], desert:[rocks([[0,.2,0,.6,3],[.7,.1,.3,.3,5]]).map(q=>({...q,color:'#c9744a'})),petal('#ff7a5a',6)], alpine:[rocks([[0,.25,0,.75,3],[.8,.1,.3,.4,5]]).map(q=>({...q,color:'#8fa0b4'})),[part(clump(2,.3,5),'#f7fbff',[0,.15,0],[0,0,0],[.9,.35,.8])]],
+  autumn:[[part(cyl(.07,.1,.3,8),'#f4ead8',[0,.15,0]),part(new T.SphereGeometry(1,18,9,0,6.3,0,1.6),'#d93a22',[0,.28,0],[0,0,0],[.24,.2,.24])],[part(clump(2,.5,2),'#c9702f',[0,.3,0],[0,0,0],[.75,.5,.7])],rocks([[0,.18,0,.5,9]]).map(q=>({...q,color:'#8a8070'}))], volcano:[rocks([[0,.25,0,.8,3],[.8,.1,.3,.4,5]]).map(q=>({...q,color:'#33282e'})),[part(lumpy(ico(3),.5,4),'#ff6a1a',[0,.08,0],[0,0,0],[.42,.16,.35])]],
   moon:[rocks([[0,.2,0,.7,3],[.8,.08,.3,.36,5]]).map(q=>({...q,color:'#777a8a'})),[part(new T.TorusGeometry(.8,.16,6,18),'#74778a',[0,.02,0],[Math.PI/2,0,0],[1,1,.7])]]
 };
 // Ground texture: lots of tiny blades, used for both colour and bumps
@@ -126,10 +130,10 @@ export class Stage{
     const low=level===0; this.level=level; this.drama=1; this.cheerT=0; this.hitFx=0;
     this.r=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'}); this.canvas=canvas;
     this.r.toneMapping=T.NeutralToneMapping; this.r.toneMappingExposure=1.08; this.r.shadowMap.enabled=true; this.r.shadowMap.type=T.PCFShadowMap; this.r.shadowMap.enabled=!low; this.pmrem=new T.PMREMGenerator(this.r);
-    this.calm=calm; this.low=low; this.speed=1; this.time=0; this.tweens=new Set(); this.inset=0; this.shake=0; this.flash=0; this.follow=null;
+    this.calm=calm; this.low=low; this.res=1; this.insetAt=0; this.solid=0; this.speed=1; this.time=0; this.tweens=new Set(); this.inset=0; this.shake=0; this.flash=0; this.follow=null;
     const s=this.s=new T.Scene(); s.fog=new T.Fog('#cfe',60,320);
     this.cam=new T.PerspectiveCamera(46,1,.3,900); this.eye=new T.Vector3(3,6,12); this.look=new T.Vector3(0,2,-10); this.eyeTo=this.eye.clone(); this.lookTo=this.look.clone(); this.ease=4;
-    this.sun=new T.DirectionalLight('#fff',3); this.sun.castShadow=true; const c=this.sun.shadow.camera; c.left=c.bottom=-26; c.right=c.top=26; c.near=1; c.far=120; this.sun.shadow.mapSize.set(2048,2048); this.sun.shadow.bias=-.0006; this.sun.shadow.normalBias=.03;
+    this.sun=new T.DirectionalLight('#fff',3); this.sun.castShadow=true; const c=this.sun.shadow.camera; c.left=c.bottom=-26; c.right=c.top=26; c.near=1; c.far=120; this.sun.shadow.mapSize.setScalar(level>1?2048:1536); this.sun.shadow.bias=-.0006; this.sun.shadow.normalBias=.03;
     this.hemi=new T.HemisphereLight('#fff','#888',1.5); s.add(this.sun,this.sun.target,this.hemi);
     this.sky=new T.Mesh(new T.SphereGeometry(600,32,20),skyMat()); this.sky.frustumCulled=false; this.sky.renderOrder=-10; s.add(this.sky);
     this.course=new T.Group(); this.back=new T.Group(); s.add(this.course,this.back);
@@ -146,24 +150,32 @@ export class Stage{
     this.meteor=new T.Mesh(new T.IcosahedronGeometry(1.1,1),new T.MeshBasicMaterial({color:'#ffd08a',fog:false})); this.meteor.visible=false; this.boom=new T.PointLight('#ff8a3a',0,60,1.6); s.add(this.meteor,this.boom);
     const n=900,pos=new Float32Array(n*3),rn=new Float32Array(n); for(let i=0;i<n;i++){pos[i*3]=Math.random();pos[i*3+1]=Math.random();pos[i*3+2]=Math.random();rn[i]=Math.random()} const fg=new T.BufferGeometry(); fg.setAttribute('position',new T.BufferAttribute(pos,3)); fg.setAttribute('rnd',new T.BufferAttribute(rn,1));
     this.fall=new T.Points(fg,fallMat()); this.fall.frustumCulled=false; this.fall.visible=false; this.float=new T.Points(fg.clone(),fallMat()); this.float.frustumCulled=false; this.float.visible=false; s.add(this.fall,this.float);
-    this.leafMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.8}); this.woodMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.9}); this.sway={value:0}; this.gust={value:.06};
+    this.nature();
+    this.post(); this.resize();
+  }
+  // Grass and leaves fill most of the screen and aren't shiny, so below High they skip the reflection math
+  nature(){
+    const rich=this.level>1; this.matte=o=>{ if(rich) return new T.MeshStandardMaterial(o); const {roughness,envMapIntensity,...q}=o; return new T.MeshLambertMaterial({...q,color:col('#fff').multiplyScalar(1.09)}) }; const matte=this.matte; for(const k of ['leafMat','woodMat','bitMat','fanMat','tuftMat']) this[k]?.dispose();
+    this.leafMat=matte({vertexColors:true,roughness:.8}); this.woodMat=matte({vertexColors:true,roughness:.9}); this.sway??={value:0}; this.gust??={value:.06};
     const bend=(m,leafy)=>{ m.onBeforeCompile=sh=>{ sh.uniforms.uT=this.sway; sh.uniforms.uG=this.gust; if(leafy){ sh.uniforms.leafT={value:tile()}; sh.vertexShader='varying vec3 vL;\n'+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vL=position;'); sh.fragmentShader='varying vec3 vL; uniform sampler2D leafT;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       float lf=(texture2D(leafT,vL.xy*.36+vL.z*.11).r+texture2D(leafT,vL.zy*.36+vL.x*.13).r)*.5; diffuseColor.rgb*=.5+lf;`) } sh.vertexShader='uniform float uT,uG;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       #ifdef USE_INSTANCING
       float ph=instanceMatrix[3].x*.6+instanceMatrix[3].z*.4; float k=max(position.y,0.); transformed.x+=sin(uT*1.6+ph)*uG*k*.35-uG*k*.25; transformed.z+=cos(uT*1.2+ph)*uG*k*.18;
       #endif`) } };
-    bend(this.leafMat,true); this.bitMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.85}); bend(this.bitMat); this.fans={value:0}; this.fanMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.7}); this.fanMat.onBeforeCompile=sh=>{ sh.uniforms.uT=this.sway; sh.uniforms.uC=this.fans; sh.vertexShader='uniform float uT,uC;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    bend(this.leafMat,true); this.bitMat=matte({vertexColors:true,roughness:.85}); bend(this.bitMat); this.fans??={value:0}; this.fanMat=matte({vertexColors:true,roughness:.7}); this.fanMat.onBeforeCompile=sh=>{ sh.uniforms.uT=this.sway; sh.uniforms.uC=this.fans; sh.vertexShader='uniform float uT,uC;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       #ifdef USE_INSTANCING
       float ph=fract(instanceMatrix[3].x*3.7+instanceMatrix[3].z*1.9)*6.28; transformed.y+=abs(sin(uT*(5.+ph*.3)+ph))*(.05+uC*.95); transformed.x+=sin(uT*1.3+ph)*.06*position.y;
-      #endif`) }; this.tuftMat=new T.MeshStandardMaterial({vertexColors:true,roughness:1}); bend(this.tuftMat);
-    this.post(); this.resize();
+      #endif`) }; this.tuftMat=matte({vertexColors:true,roughness:1}); bend(this.tuftMat);
   }
   post(){ if(this.level<2){ this.comp=null; return } const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:4}); this.comp=new EffectComposer(this.r,rt); this.comp.addPass(new RenderPass(this.s,this.cam)); this.bloom=new UnrealBloomPass(new T.Vector2(4,4),.34,.55,.86); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.grade=new ShaderPass(GRADE); this.comp.addPass(this.grade) }
   /* ---------- Size and quality ---------- */
-  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const pr=Math.min(devicePixelRatio||1,[1.4,2,2.5][this.level]); this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
-  setInset(px){ if(Math.abs(px-this.inset)<2) return; this.inset=px; this.frameView() }
+  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const pr=Math.max(.8,Math.min(devicePixelRatio||1,2,Math.sqrt([7e5,1.1e6,3.4e6][this.level]/(w*h)))*this.res); this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
+  // Auto graphics: draw fewer pixels before giving up any detail
+  setRes(v){ if(v===this.res) return; this.res=v; this.resize() }
+  // px = how much of the bottom the cards take up, solid = how much of that you can't see through
+  setInset(px,solid=0){ this.solid=solid; if(Math.abs(px-this.inset)<2) return; this.insetAt=performance.now(); this.inset=px; this.frameView() }
   frameView(){ const free=Math.max(160,this.h-this.inset), a=this.w/this.h; let t=Math.tan(23.5*Math.PI/180)*this.h/free; const half=t*a; if(half<.44) t*=.44/half; this.cam.fov=2*Math.atan(t)*180/Math.PI; this.cam.aspect=a; this.cam.setViewOffset(this.w,this.h,0,(this.h-free)/2,this.w,this.h); this.cam.updateProjectionMatrix(); const px=this.h*this.r.getPixelRatio()/(2*t); this.fall.material.uniforms.px.value=this.float.material.uniforms.px.value=px }
-setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.shadowMap.enabled=v>0; this.comp?.dispose(); this.post(); this.s.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)}); this.resize(); if(this.H) this.setHole(this.H) }
+  setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.shadowMap.enabled=v>0; this.sun.shadow.mapSize.setScalar(v>1?2048:1536); this.sun.shadow.map?.dispose(); this.sun.shadow.map=null; this.comp?.dispose(); this.post(); this.nature(); this.s.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)}); this.resize(); if(this.H) this.setHole(this.H) }
 
   /* ---------- Where things are ---------- */
   cx(y){ const H=this.H; return H.bend*Math.min(8,H.pin*K*.07)*Math.sin(clamp(y/H.pin,-.1,1.25)*2.4) }
@@ -185,7 +197,7 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
   /* ---------- Build a hole ---------- */
   // pause: pass a function to wait on between steps, so a loading screen can keep moving
   setHole(H,pause){
-    this.H=H; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose()});g.clear()};
+    this.H=H; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
     bgone(this.course); bgone(this.back); this.zones=[]; this.waters=[];
     const base=y=>(noise(-y*K*.035,7)-.5)*1.1-(noise(0,7)-.5)*1.1;
     const zone=(t,a,b,w,c=0)=>{ const m=(a+b)/2; this.zones.push({t,a,b,x:this.cx(m)+c*K,z:-m*K,l:Math.max(1.1,(b-a)*K/2+.35),w,y:base(m)}) };
@@ -206,13 +218,13 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
   }
   setFall(p,name){ const f=FALLS[name]; p.visible=!!f; if(!f) return; const U=p.material.uniforms; p.geometry.setDrawRange(0,Math.floor(f.n*(this.low?.5:1))); U.vel.value.set(...f.vel); U.size.value=f.size; U.shape.value=f.shape; U.c1.value.set(f.c[0]); U.c2.value.set(f.c[1]); U.op.value=f.op; U.sway.value=f.sway||0 }
   ground(){
-    const H=this.H, L=this.L, z0=26, z1=-(H.oob*K+70), len=z0-z1, wide=150, tw=52, segZ=Math.round(len/[1.05,.62,.5][this.level]), segX=[72,104,128][this.level];
+    const H=this.H, L=this.L, z0=26, z1=-(H.oob*K+70), len=z0-z1, wide=150, tw=52, segZ=Math.round(len/[1.05,.74,.5][this.level]), segX=[72,104,128][this.level];
     const g=new T.PlaneGeometry(1,1,segX,segZ), p=g.attributes.position, uv=g.attributes.uv, tint=new Float32Array(p.count*3);
     for(let i=0;i<p.count;i++){ const u=p.getX(i)*2, x=Math.sign(u)*(Math.abs(u)*.22+Math.abs(u)**2.6*.78)*wide/2, z=mix(z1,z0,p.getY(i)*-1+.5); p.setXYZ(i,x,this.up(x,z),z); uv.setXY(i,clamp(x/tw+.5,.004,.996),(z-z1)/len); const n=.86+noise(x*.07,z*.07)*.2+noise(x*.35,z*.35)*.06; tint.set([n,n,n],i*3) }
     g.setAttribute('color',new T.BufferAttribute(tint,3)); g.computeVertexNormals();
-    const tex=new T.CanvasTexture(this.paint(z1,len,tw)); tex.colorSpace=T.SRGBColorSpace; tex.anisotropy=this.low?4:8; tex.flipY=false; tex.needsUpdate=true;
-    const wet=H.weather==='rain'||H.weather==='storm', bump=tile().clone(); bump.repeat.set(tw/3.4,len/3.4); bump.needsUpdate=true; this.bump?.dispose(); this.bump=bump;
-    const gm=new T.MeshStandardMaterial({map:tex,vertexColors:true,roughness:wet?.55:.93,bumpMap:bump,bumpScale:L.tree==='pine'?.5:1.1,envMapIntensity:wet?1.3:.5}); gm.onBeforeCompile=sh=>{ sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    const tex=new T.CanvasTexture(this.paint(z1,len,tw)); tex.colorSpace=T.SRGBColorSpace; tex.anisotropy=this.level>1?8:4; tex.flipY=false; tex.needsUpdate=true;
+    const wet=H.weather==='rain'||H.weather==='storm', bump=tile().clone(); bump.repeat.set(tw/3.4,len/3.4); bump.anisotropy=this.level>1?8:2; bump.needsUpdate=true; this.bump?.dispose(); this.bump=bump;
+    const gm=(wet?o=>new T.MeshStandardMaterial(o):this.matte)({map:tex,vertexColors:true,roughness:wet?.55:.93,bumpMap:bump,bumpScale:L.tree==='pine'?.5:1.1,envMapIntensity:wet?1.3:.5}); gm.onBeforeCompile=sh=>{ sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
       float near=smoothstep(95.,6.,vViewPosition.z); float a1=texture2D(bumpMap,vBumpMapUv).r, a2=texture2D(bumpMap,vBumpMapUv*.23+.37).r; diffuseColor.rgb*=mix(1.,.5+a1,near*${L.tree==='pine'?'.2':'.42'})*(.8+.4*a2);`) };
     const m=new T.Mesh(g,gm); m.receiveShadow=true; this.course.add(m);
     for(const z of this.zones) if(z.t==='water') this.pool(z);
@@ -253,33 +265,43 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
   }
   // White stakes, and behind them either a drop or somebody's back garden
   bounds(r){
-    const H=this.H, L=this.L, P=[], Q=[], end=H.oob*K+6; for(const d of [-1,1]) if(H.edge?.[d<0?0:1]==='out'){
+    const H=this.H, L=this.L, P=[], G=[], homes=[], rs=this.level>1?2:1, rbox=(w,h,d,r)=>roundBox(w,h,d,r,rs), end=H.oob*K+6; for(const d of [-1,1]) if(H.edge?.[d<0?0:1]==='out'){
       for(let z=2;z>-end;z-=3.4){ const x=this.cx(-z/K)+d*(EDGE-.25), y=this.up(x,z); P.push(part(cyl(.07,.07,1.15,7),'#ffffff',[x,y+.5,z]),part(cyl(.075,.075,.22,7),'#ff4f3d',[x,y+1,z])) }
-      if(!L.cliff) for(let z=-6-r()*5;z>-end;z-=10.5+r()*5){ const x=this.cx(-z/K)+d*(EDGE+6.4+r()*1.6), y=this.up(x,z)-.2, c=['#f6efe0','#ffd9c9','#cfe6f2','#fff3c4','#dcefd2'][Math.floor(r()*5)], t=['#c9502f','#33566e','#7a5230','#5b4a7a'][Math.floor(r()*4)], w=4.6+r()*1.6, tall=3+r()*.8, f=-d;
+      if(!L.cliff) for(let z=-6-r()*5;z>-end;z-=10.5+r()*5){ const x=this.cx(-z/K)+d*(EDGE+6.4+r()*1.6), y=this.up(x,z)-.2, c=['#f6efe0','#ffd9c9','#cfe6f2','#fff3c4','#dcefd2'][Math.floor(r()*5)], t=['#c9502f','#33566e','#7a5230','#5b4a7a'][Math.floor(r()*4)], w=4.6+r()*1.6, tall=3+r()*.8, f=-d, Q=[]; homes.push(Q); G.push(part(box1,W,[x,y+tall/2-.2,z],[0,0,0],[3.8,tall+.5,w]),part(hip,W,[x,y+tall,z],[0,0,0],[2.4,1.9,w/2+.5]),part(box1,W,[x+f*3.6,this.up(x+f*3.6,z)+.34,z],[0,0,0],[.12,.86,5.5]));
         Q.push(part(rbox(3.8,tall+.5,w,.22),c,[x,y+tall/2-.2,z]),part(rbox(4.7,.34,w+.95,.16),'#ffffff',[x,y+tall+.02,z]),part(roofGeo,t,[x,y+tall+.1,z],[0,0,0],[2.45,1.9,w/2+.55]),part(rbox(.62,1.7,.7,.12),'#e9e2d4',[x-f*.8,y+tall+1.4,z+w*.22]),part(rbox(.72,.2,.8,.08),t,[x-f*.8,y+tall+2.25,z+w*.22]),part(rbox(.16,1.6,.95,.07),'#6b4a35',[x+f*1.9,y+.8,z]),part(ico(1),'#ffd23f',[x+f*2.02,y+.85,z+.3],[0,0,0],.06),part(rbox(.7,.16,1.5,.07),'#cfc6b4',[x+f*2.2,y+.06,z]),part((shapes.bushA??=clump(3,.45,8)),'#4f9a48',[x+f*2.3,y+.35,z+w*.36],[0,0,0],[.5,.55,.7]),part((shapes.bushB??=clump(3,.45,5)),'#5cab52',[x+f*2.3,y+.35,z-w*.36],[0,0,0],[.5,.5,.75]));
         for(const o of [-.3,.3]) Q.push(part(rbox(.16,1.05,1.1,.07),'#ffffff',[x+f*1.88,y+1.85,z+w*o]),part(rbox(.16,.8,.85,.07),'#8fd0ee',[x+f*1.93,y+1.85,z+w*o]),part(rbox(.2,.1,1.2,.04),'#ffffff',[x+f*1.94,y+1.3,z+w*o]));
         for(let i=-4;i<=4;i++) Q.push(part(new T.CapsuleGeometry(.13,.62,3,8),'#ffffff',[x+f*3.6,this.up(x+f*3.6,z+i*.62)+.34,z+i*.62],[0,0,0],[.5,1,1.15])) } }
-    for(const [a,m] of [[P,this.woodMat],[Q,vinyl]]) if(a.length){ const q=new T.Mesh(merge(a),m); q.castShadow=q.receiveShadow=true; this.course.add(q) }
+    if(P.length){ const q=new T.Mesh(merge(P),this.woodMat); q.castShadow=q.receiveShadow=true; this.course.add(q) }
+    for(const Q of homes){ const q=new T.Mesh(merge(Q),vinyl); q.receiveShadow=true; this.course.add(q) } if(G.length&&!this.low) this.course.add(ghost(merge(G)));
   }
-  kits(name){ const key=name+this.level; return (this.kitBox??={})[key]??=[...TREES[name](),...TREES[name]([0,2,4][this.level])].map(k=>({...k,leaf:grade(merge(k.leaf),k.shiny?.8:.46,1.2,k.shiny?.05:.2),wood:grade(merge(k.wood),k.own?.86:.6,1.1,.12)})) }
+  // Each kind of tree comes as plain, detailed, and shadow only
+  kits(name){ const key=name+this.level; return (this.kitBox??={})[key]??=(()=>{ const deco=k=>({leaf:grade(merge(k.leaf),k.shiny?.8:.46,1.2,k.shiny?.05:.2),wood:grade(merge(k.wood),k.own?.86:.6,1.1,.12)}), fine=this.low?[]:TREES[name]([0,2,4][this.level]), flat=this.low?[]:TREES[name](-1); return TREES[name]().map((k,i)=>({...k,lo:deco(k),hi:fine[i]&&deco(fine[i]),sh:flat[i]&&merge([...flat[i].leaf,...flat[i].wood])})) })() }
   // Hide the trees between the camera and the ball
   thin(p){
-    const fx=Math.sin(this.head), fz=-Math.cos(this.head); for(const w of this.woods||[]){ let touched=w.dirty; w.dirty=false; const a=w.A.instanceMatrix.array, b=w.B.instanceMatrix.array; if(touched){ a.set(w.full); b.set(w.full) }
-      w.at.forEach(([x,z],i)=>{ const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); if(on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16){ for(const m of [a,b]) for(const k of [0,1,2,4,5,6,8,9,10]) m[i*16+k]=0; w.dirty=touched=true } });
-      if(touched) w.A.instanceMatrix.needsUpdate=w.B.instanceMatrix.needsUpdate=true }
+    const fx=Math.sin(this.head), fz=-Math.cos(this.head); for(const w of this.woods||[]) w.hide=w.at.map(([x,z])=>{ const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); return on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16 }); this.seen=null
+  }
+  // Only draw the trees in view, with the detailed ones up close. Runs again once the camera has moved enough to matter
+  pickTrees(){
+    const c=this.cam.position, q=this.sun.target.position, n=this.seen; let fx=this.look.x-this.eye.x, fz=this.look.z-this.eye.z; const l=Math.hypot(fx,fz)||1; fx/=l; fz/=l;
+    if(n&&(c.x-n[0])**2+(c.z-n[1])**2<2&&fx*n[2]+fz*n[3]>.997&&q.x===n[4]&&q.z===n[5]&&this.w===n[6]) return; this.seen=[c.x,c.z,fx,fz,q.x,q.z,this.w];
+    const wide=Math.tan(this.cam.fov*Math.PI/360)*this.cam.aspect*1.15, near=[0,30,52][this.level]**2;
+    for(const w of this.woods){ const k={lo:0,hi:0,sh:0}, add=(s,i)=>{ const j=k[s]++; w[s].forEach((m,e)=>{ m.instanceMatrix.array.set(w.mats.subarray(i*16,i*16+16),j*16); m.instanceColor?.array.set((e?w.wc:w.lc).subarray(i*3,i*3+3),j*3) }) };
+      w.at.forEach(([x,z],i)=>{ if(w.hide?.[i]) return; const dx=x-c.x, dz=z-c.z, on=dx*fx+dz*fz; if(w.sh.length&&(x-q.x)**2+(z-q.z)**2<1500) add('sh',i); if(on>-5&&Math.abs(dx*fz-dz*fx)<Math.max(0,on)*wide+7) add(w.hi.length&&dx*dx+dz*dz<near?'hi':'lo',i) });
+      for(const s in k) for(const m of w[s]){ m.count=k[s]; m.instanceMatrix.needsUpdate=true; if(m.instanceColor) m.instanceColor.needsUpdate=true } }
+    if(this.fansB) this.fansB.castShadow=(this.zones[0].x-q.x)**2+(this.zones[0].z-q.z)**2<2000;
   }
   scenery(r){
-    this.woods=[];
-    const H=this.H, L=this.L, kits=this.kits(L.tree), kinds=kits.length/2, spots=[], end=H.oob*K+46, o=new T.Object3D(), clear=(x,z,p=2.1)=>!this.zones.some(q=>((x-q.x)/(q.w+p))**2+((z-q.z)/(q.l+p))**2<1);
+    this.woods=[]; this.seen=null;
+    const H=this.H, L=this.L, kits=this.kits(L.tree), kinds=kits.length, spots=[], end=H.oob*K+46, o=new T.Object3D(), clear=(x,z,p=2.1)=>!this.zones.some(q=>((x-q.x)/(q.w+p))**2+((z-q.z)/(q.l+p))**2<1);
     const n=Math.round(clamp(end*1.05,66,170)*[.55,.85,1][this.level]);
     // A proper wall of trees where the trees are trouble
     for(const d of [-1,1]) if(H.edge?.[d<0?0:1]==='trees') for(let z=-4;z>-(H.oob*K+4);z-=this.low?5:3.1){ const x=this.cx(-z/K)+d*(EDGE+1+r()*3.4); if(clear(x,z)) spots.push([x,z+r()*2,.74+r()*.5,r()*6.3,r(),r()<.4?1:0]) }
     const wall=spots.length; for(let i=0;i<n*3&&spots.length<n+wall*.5;i++){ const z=14-r()*(end+14), side=r()<.5?-1:1, x=this.cx(-z/K)+side*(10.5+r()**1.5*44); if((z>2&&Math.abs(x)<15)||!clear(x,z)||this.blocked(x,z,2.4)) continue; spots.push([x,z,.72+r()*.78,r()*6.3,r(),r()<.34?1:0]) }
-    kits.forEach((kit,w)=>{ const close=w>=kinds, kind=w%kinds, mine=spots.filter(q=>(q[5]===kind||kinds===1)&&(Math.abs(q[0]-this.cx(-q[1]/K))<19)===close); if(!mine.length) return; const {leaf,wood}=kit;
+    kits.forEach((kit,kind)=>{ const mine=spots.filter(q=>q[5]===kind||kinds===1), N=mine.length; if(!N) return;
       const lm=kit.shiny?new T.MeshStandardMaterial({vertexColors:true,roughness:.08,metalness:.15,emissive:'#4a6ae0',emissiveIntensity:.55,flatShading:true}):kit.two?Object.assign(this.leafMat,{side:T.DoubleSide}):this.leafMat;
-      const A=new T.InstancedMesh(leaf,lm,mine.length), B=new T.InstancedMesh(wood,this.woodMat,mine.length);
-      mine.forEach(([x,z,s,a,k],i)=>{ o.position.set(x,this.up(x,z)-.12,z); o.rotation.set((k-.5)*.06,a,(k-.5)*.08); o.scale.set(s,s*(.88+k*.32),s); o.updateMatrix(); A.setMatrixAt(i,o.matrix); B.setMatrixAt(i,o.matrix); A.setColorAt(i,col(L.leaf[Math.floor(k*L.leaf.length)]).multiplyScalar(.98+k*.16)); B.setColorAt(i,col(kit.own?'#ffffff':L.trunk)) });
-      A.castShadow=B.castShadow=close||this.level===2&&kinds<2; A.receiveShadow=B.receiveShadow=true; A.userData.keep=B.userData.keep=true; this.course.add(A,B); this.woods.push({A,B,at:mine,full:A.instanceMatrix.array.slice()}) });
+      const mats=new Float32Array(N*16), lc=new Float32Array(N*3), wc=new Float32Array(N*3); mine.forEach(([x,z,s,a,k],i)=>{ o.position.set(x,this.up(x,z)-.12,z); o.rotation.set((k-.5)*.06,a,(k-.5)*.08); o.scale.set(s,s*(.88+k*.32),s); o.updateMatrix(); o.matrix.toArray(mats,i*16); col(L.leaf[Math.floor(k*L.leaf.length)]).multiplyScalar(.98+k*.16).toArray(lc,i*3); col(kit.own?'#ffffff':L.trunk).toArray(wc,i*3) });
+      const pair=g=>g?[[g.leaf,lm],[g.wood,this.woodMat]].map(([q,m])=>{ const I=new T.InstancedMesh(q,m,N); I.instanceColor=new T.InstancedBufferAttribute(new Float32Array(N*3),3); I.receiveShadow=true; return I }):[], set={lo:pair(kit.lo),hi:pair(kit.hi),sh:kit.sh?[ghost(kit.sh,N)]:[],at:mine,mats,lc,wc};
+      for(const m of [...set.lo,...set.hi,...set.sh]){ m.frustumCulled=false; m.userData.keep=true; this.course.add(m) } this.woods.push(set) });
     for(const b of BITS[H.world]){ const m=Math.round(clamp(end*.55,30,120)*[.4,.8,1][this.level]), I=new T.InstancedMesh(merge(b),this.bitMat,m); let k=0; for(let i=0;i<m*2&&k<m;i++){ const z=12-r()*(end+6), y=-z/K, x=this.cx(y)+(r()<.5?-1:1)*(7+r()**1.3*20); if(!clear(x,z,1)||this.blocked(x,z,.6)||(y<12&&Math.abs(x)<5)) continue; const q=.6+r()*.9; o.position.set(x,this.up(x,z)-.03,z); o.rotation.set(0,r()*6,0); o.scale.set(q,q,q); o.updateMatrix(); I.setMatrixAt(k++,o.matrix) } I.count=k; I.castShadow=this.level>1; I.receiveShadow=true; this.course.add(I) }
     this.bounds(r); this.crowd(r);
     // grass tufts in the rough
@@ -287,18 +309,18 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
       const tg=new T.BufferGeometry(); tg.setAttribute('position',new T.Float32BufferAttribute(P,3)); tg.setAttribute('normal',new T.Float32BufferAttribute(N,3)); tg.setAttribute('color',new T.Float32BufferAttribute(C2,3));
       const m=Math.round(clamp(end*18,900,4200)*(this.low?.35:1)), g=new T.InstancedMesh(tg,this.tuftMat,m); let k=0; for(let i=0;i<m*2&&k<m;i++){ const z=16-r()*(end), y=-z/K, d=6.4+r()**1.4*15, onRough=y<H.rough-4||y>H.green[1]+8, x=this.cx(y)+(r()<.5?-1:1)*(onRough?Math.abs(r()*20)+(y<8?4:1.2):d); if(this.blocked(x,z,.4)||(H.path&&Math.abs((x-this.cx(y))*H.path-7.4)<1.5&&y>38&&y<H.green[0]-22)||this.zones.some(q=>((x-q.x)/(q.w*1.3))**2+((z-q.z)/(q.l*1.3))**2<1)) continue; o.position.set(x,this.up(x,z)-.03,z); o.rotation.set(0,r()*6,0); const s=.7+r()*.8; o.scale.set(s,s,s); o.updateMatrix(); g.setMatrixAt(k++,o.matrix) } g.count=k; g.receiveShadow=true; this.course.add(g) }
     // tee markers and a cart
-    const cart=new T.Group(), bx=(w,h,d,c,x,y,z,rx=0)=>part(rbox(w,h,d,.16,3),c,[x,y,z],[rx,0,0]), wheel=(x,z)=>part(new T.CylinderGeometry(.42,.42,.3,18),'#20242b',[x,.42,z],[0,0,Math.PI/2]), hub=(x,z)=>part(new T.CylinderGeometry(.2,.2,.33,14),'#e8eef0',[x,.42,z],[0,0,Math.PI/2]);
+    const cart=new T.Group(), bx=(w,h,d,c,x,y,z,rx=0)=>part(roundBox(w,h,d,.16,2),c,[x,y,z],[rx,0,0]), wheel=(x,z)=>part(new T.CylinderGeometry(.42,.42,.3,18),'#20242b',[x,.42,z],[0,0,Math.PI/2]), hub=(x,z)=>part(new T.CylinderGeometry(.2,.2,.33,14),'#e8eef0',[x,.42,z],[0,0,Math.PI/2]);
     const cm=new T.Mesh(merge([bx(1.9,.5,3.5,'#f4f6f2',0,.82,0),bx(1.86,.5,1,'#f4f6f2',0,1.2,-1.35,.25),bx(1.94,.14,3.54,'#ff6a55',0,.66,0),bx(1.6,.22,.9,'#27407f',0,1.2,.25),bx(1.6,.85,.2,'#27407f',0,1.6,.75,.12),bx(2.1,.14,2.6,'#ff6a55',0,3.05,-.1),...[[-.9,-.95],[.9,-.95],[-.9,.95],[.9,.95]].map(([x,z])=>part(new T.CylinderGeometry(.045,.045,1.95,8),'#dfe6ea',[x,2.05,z])),...[[-.92,-1.15],[.92,-1.15],[-.92,1.2],[.92,1.2]].flatMap(([x,z])=>[wheel(x,z),hub(x,z)]),part(new T.CylinderGeometry(.3,.26,1.25,14),'#2f9e6a',[-.35,1.6,1.5],[.12,0,0]),part(new T.CylinderGeometry(.3,.26,1.25,14),'#ffcf33',[.4,1.6,1.5],[.12,0,0]),...[0,1,2,3,4,5].map(i=>part(new T.CylinderGeometry(.03,.03,.7,6),'#dfe6ea',[-.5+i*.2,2.45,1.42+(i%2)*.14],[.12,0,0])),...[0,1,2,3,4,5].map(i=>part(new T.BoxGeometry(.12,.12,.2),'#20242b',[-.5+i*.2,2.8,1.4+(i%2)*.14],[.12,0,0]))]),vinyl); cm.castShadow=cm.receiveShadow=true; cart.add(cm); cart.position.set(6.3,this.up(6.3,-11),-11); cart.rotation.y=.6; this.course.add(cart);
     for(const s of [-1,1]){ const m=new T.Mesh(new T.SphereGeometry(.2,14,10),new T.MeshStandardMaterial({color:'#ff6a55',roughness:.4})); m.position.set(2.5*s,this.up(2.5*s,-.9)+.16,-.9); m.castShadow=true; this.course.add(m) }
   }
   // People watching, behind a rope by the green and down one side
   crowd(r){
     const H=this.H, g=this.zones[0], n=[26,54,84][this.level], o=new T.Object3D(), shirts=['#ff6a55','#ffd23f','#2388d9','#ffffff','#7a3fb0','#2f9e6a','#ff8ab8','#20242b','#7fd0e0'], skins={volcano:['#c9442e','#a83226','#e0603a'],moon:['#8fe6a0','#6fd0c0','#a9e87f']}[H.world]||['#f5c9a8','#e3a878','#c98a5a','#8a5432','#6e4327'];
-    const B=new T.InstancedMesh(grade(merge([part(new T.CapsuleGeometry(.34,.62,6,16),W,[0,1.15,0]),part(new T.CapsuleGeometry(.09,.42,3,7),W,[-.4,1.5,0],[0,0,.5]),part(new T.CapsuleGeometry(.09,.42,3,7),W,[.4,1.5,0],[0,0,-.5]),part(new T.CapsuleGeometry(.14,.4,3,7),'#4a5568',[-.15,.4,0]),part(new T.CapsuleGeometry(.14,.4,3,7),'#4a5568',[.15,.4,0])]),.72,1.1,.04),this.fanMat,n), horns=H.world==='volcano'?[-1,1].map(s=>part(new T.ConeGeometry(.07,.24,6),'#2a1c22',[.17*s,2.62,0],[0,0,-.3*s])):H.world==='moon'?[-1,1].flatMap(s=>[part(cyl(.02,.02,.4,5),W,[.14*s,2.7,0],[0,0,-.3*s]),part(ico(1),'#ffe27a',[.2*s,2.9,0],[0,0,0],.07)]):[], Hd=new T.InstancedMesh(merge([part(new T.SphereGeometry(.33,20,14),W,[0,2.25,0]),...[-1,1].map(s=>part(new T.SphereGeometry(.045,6,5),'#15181d',[.12*s,2.28,.3])),...horns]),this.fanMat,n), Ht=new T.InstancedMesh(merge([part(new T.SphereGeometry(.35,20,8,0,6.3,0,1.55),W,[0,2.32,-.02]),part(cyl(.26,.26,.04,12),W,[0,2.36,.26])]),this.fanMat,n);
+    const B=new T.InstancedMesh(grade(merge([part(new T.CapsuleGeometry(.34,.62,...(this.level>1?[6,16]:[4,11])),W,[0,1.15,0]),part(new T.CapsuleGeometry(.09,.42,3,7),W,[-.4,1.5,0],[0,0,.5]),part(new T.CapsuleGeometry(.09,.42,3,7),W,[.4,1.5,0],[0,0,-.5]),part(new T.CapsuleGeometry(.14,.4,3,7),'#4a5568',[-.15,.4,0]),part(new T.CapsuleGeometry(.14,.4,3,7),'#4a5568',[.15,.4,0])]),.72,1.1,.04),this.fanMat,n), horns=H.world==='volcano'?[-1,1].map(s=>part(new T.ConeGeometry(.07,.24,6),'#2a1c22',[.17*s,2.62,0],[0,0,-.3*s])):H.world==='moon'?[-1,1].flatMap(s=>[part(cyl(.02,.02,.4,5),W,[.14*s,2.7,0],[0,0,-.3*s]),part(ico(1),'#ffe27a',[.2*s,2.9,0],[0,0,0],.07)]):[], Hd=new T.InstancedMesh(merge([part(new T.SphereGeometry(.33,...(this.level>1?[20,14]:[14,9])),W,[0,2.25,0]),...[-1,1].map(s=>part(new T.SphereGeometry(.045,6,5),'#15181d',[.12*s,2.28,.3])),...horns]),this.fanMat,n), Ht=new T.InstancedMesh(merge([part(new T.SphereGeometry(.35,20,8,0,6.3,0,1.55),W,[0,2.32,-.02]),part(cyl(.26,.26,.04,12),W,[0,2.36,.26])]),this.fanMat,n);
     let k=0; const put=(x,z,ax,az)=>{ if(k>=n||this.blocked(x,z,.8)||this.zones.some(q=>((x-q.x)/(q.w+1))**2+((z-q.z)/(q.l+1))**2<1)) return; const s=.92+r()*.3; o.position.set(x,this.up(x,z),z); o.rotation.set(0,Math.atan2(ax-x,az-z)+(r()-.5)*.5,0); o.scale.set(s,s,s); o.updateMatrix(); for(const I of [B,Hd]) I.setMatrixAt(k,o.matrix); if(r()<.3) o.scale.setScalar(.0001),o.updateMatrix(); Ht.setMatrixAt(k,o.matrix); B.setColorAt(k,col(shirts[Math.floor(r()*shirts.length)])); Hd.setColorAt(k,col(skins[Math.floor(r()*skins.length)])); Ht.setColorAt(k,col(shirts[Math.floor(r()*shirts.length)])); k++ };
     const R0=g.w+4.6, posts=[]; for(let i=0;i<n*.78;i++){ const row=Math.floor(r()*3), a=-2.75+r()*5.5, q=R0+row*1.25+r()*.5; put(g.x+Math.sin(a)*q*1.06,g.z-Math.cos(a)*(g.l+4.6+row*1.2),g.x,g.z) }
     const L0=H.pin*K*.12; for(let i=0;i<n*.3;i++){ const z=-L0-r()*11, x=this.cx(-z/K)+9.4+r()*2.2; put(x,z,this.cx(-z/K),z) }
-    for(const I of [B,Hd,Ht]){ I.count=k; I.castShadow=I!==Ht; I.receiveShadow=true; I.frustumCulled=false; this.course.add(I) }
+    for(const I of [B,Hd,Ht]){ I.count=k; I.receiveShadow=true; I.computeBoundingSphere(); I.boundingSphere.radius+=2; this.course.add(I) } this.fansB=B;
     for(let i=0;i<=16;i++){ const a=-2.5+i/16*5; const x=g.x+Math.sin(a)*(R0-1)*1.06,z=g.z-Math.cos(a)*(g.l+3.6); if(this.blocked(x,z,.4)||this.zones.some(q=>((x-q.x)/q.w)**2+((z-q.z)/q.l)**2<1)) continue; posts.push([x,this.up(x,z),z]) }
     const P=[]; posts.forEach(([x,y,z],i)=>{ P.push(part(cyl(.045,.045,1,6),'#ffffff',[x,y+.5,z])); const q=posts[i+1]; if(q&&Math.hypot(q[0]-x,q[2]-z)<7){ const a=new T.Vector3(x,y+.86,z),b=new T.Vector3(q[0],q[1]+.86,q[2]),d=b.clone().sub(a),m=a.clone().lerp(b,.5); m.y-=.07; P.push({geo:cyl(.02,.02,1,5),color:'#ffe27a',m:new T.Matrix4().compose(m,new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.clone().normalize()),new T.Vector3(1,d.length(),1))}) } }); if(P.length){ const m=new T.Mesh(merge(P),this.woodMat); m.castShadow=true; this.course.add(m) }
   }
@@ -322,7 +344,7 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
   placeFlag(){ const p=this.at(this.hole), g=this.flag=new T.Group(); const pole=new T.Mesh(cyl(.045,.045,6.2,10),new T.MeshStandardMaterial({color:'#ffffff',roughness:.4})); pole.position.y=3.1; pole.castShadow=true; const cl=new T.PlaneGeometry(2.1,1.25,12,5); cl.translate(1.05,0,0); const cloth=new T.Mesh(cl,new T.MeshStandardMaterial({color:'#ff4f3d',roughness:.7,side:T.DoubleSide,emissive:'#ff4f3d',emissiveIntensity:.22})); cloth.position.y=5.5; cloth.castShadow=true; const cup=new T.Mesh(new T.CircleGeometry(.3,22),new T.MeshBasicMaterial({color:'#12211a'})); cup.rotation.x=-Math.PI/2; cup.position.y=.06; g.add(pole,cloth,cup); g.position.copy(p); g.userData={cloth,base:cl.attributes.position.array.slice()}; this.course.add(g) }
 
   /* ---------- The team ---------- */
-  setCrew(ids){ const k=ids.join(); if(k===this.crewKey) return; this.crewKey=k; this.crewGroup.clear(); this.cast??={}; ids.forEach((id,i)=>{ const m=this.cast[id]??=makeCaddie(id); m.position.set(-3.7-i*.62-(i%2)*1.5,0,-3.4-i*1.75); m.rotation.y=.5+i*.05; m.userData.home=[m.position.x,m.position.z]; this.crewGroup.add(m) }); if(this.H) this.seat() }
+  setCrew(ids){ const k=ids.join(); if(k===this.crewKey) return; this.crewKey=k; this.crewGroup.clear(); this.cast??={}; ids.forEach((id,i)=>{ const m=this.cast[id]??=(()=>{ const c=makeCaddie(id); c.traverse(q=>q.castShadow=false); c.add(ghost(caddieShade)); return c })(); m.position.set(-3.7-i*.62-(i%2)*1.5,0,-3.4-i*1.75); m.rotation.y=.5+i*.05; m.userData.home=[m.position.x,m.position.z]; this.crewGroup.add(m) }); if(this.H) this.seat() }
   seat(){ this.team.updateMatrixWorld(); const v=new T.Vector3(); this.crewGroup.children.forEach((m,i)=>{ const u=m.userData, wet=()=>this.blocked(v.x,v.z,.6)||this.zones.some(q=>q.t==='water'&&((v.x-q.x)/(q.w+.6))**2+((v.z-q.z)/(q.l+.6))**2<1), go=(x,z)=>{ m.position.set(x,0,z); v.set(x,0,z); this.team.localToWorld(v) }; go(...u.home); if(wet()) go(-3.6-(i%2)*1.7,.4+i*1.25); if(wet()) go(...u.home); u.floor=this.up(v.x,v.z)-this.team.position.y }) }
   cheer(ids,big=false){ for(const m of this.crewGroup.children) if(ids.includes(m.userData.id)) m.userData.hop=big?1.6:1 }
   // Put the ball, the golfer and the camera at y yards
@@ -387,12 +409,18 @@ setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.sha
     if(this.mood.bolts&&!this.calm){ this.nextBolt??=t+3; if(t>this.nextBolt){ this.flash=.55; this.nextBolt=t+6+Math.random()*8; this.onBolt?.() } } this.flash=Math.max(0,this.flash-dt*2.2); this.sky.material.uniforms.flash.value=this.flash*.5; this.hemi.intensity=this.hemiBase+this.flash*2;
     if(this.mood.shooting&&!this.calm&&!this.meteor.visible&&Math.random()<dt*.7&&this.bitList.length<60){ const p=new T.Vector3(cp.x+(Math.random()-.5)*130,52+Math.random()*26,cp.z-110), v=new T.Vector3(-30,-13,0); for(let i=0;i<14;i++) this.bitList.push({p:p.clone().addScaledVector(v,-i*.018),v:v.clone(),s:.5*(1-i/15),c:col(i<4?'#fff3c8':'#ff9a4a'),life:1.1,spin:0}) }
     // the sun's shadow follows the action
-    const c=this.follow==='over'?this.lookTo:b; this.sun.target.position.set(c.x,c.y,c.z-7); this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir,55);
+    const c=this.follow==='over'?this.lookTo:b; this.sun.target.position.set(Math.round(c.x/3)*3,Math.round(c.y/3)*3,Math.round(c.z/3)*3-7);   // in steps, so still shadows stay still
+    this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir,55);
   }
   // Get every shader ready in the background before the first frame is shown
   async warm(){ this.stray.visible=this.mark.visible=this.dots.visible=true; try{ if(this.comp) this.r.setRenderTarget(this.comp.readBuffer); await this.r.compileAsync?.(this.s,this.cam) }catch(e){} this.r.setRenderTarget(null); this.hideAim() }
-  // Shadows are the slowest part, and nobody notices them running at half speed
-  draw(){ const S=this.r.shadowMap; S.autoUpdate=false; if((this.tick=(this.tick||0)+1)%(this.level>1?2:3)===0||this.tick<4) S.needsUpdate=true; if(this.comp) this.comp.render(); else this.r.render(this.s,this.cam) }
+  draw(){
+    this.pickTrees(); const r=this.r, S=r.shadowMap, n=this.tick=(this.tick||0)+1, moving=this.tweens.size||this.bitList.length||this.eye.distanceToSquared(this.eyeTo)>.02;
+    S.autoUpdate=false; if(n<4||n%(moving?2:6)===0) S.needsUpdate=true;   // nobody notices shadows running at half speed, or slower while the golfer waits
+    if(this.comp) return this.comp.render();
+    // On a phone the cards cover the bottom of the picture, so don't draw what's behind them
+    const cut=this.inset&&this.w<=620&&performance.now()-this.insetAt>450?Math.max(0,this.solid):0; r.setScissor(0,cut,this.w,this.h-cut); r.setScissorTest(cut>0); r.render(this.s,this.cam);
+  }
   // How excited everyone is: 0 nothing, 1 wild
   excite(v){ this.cheerT=Math.max(this.cheerT,v) }
   setTrail(tier){ this.trail.material.color.set(['#ffffff','#e9fbff','#9fe0ff','#ffb13d','#ff5a2a','#ff5fe0'][Math.max(0,tier)]); this.trailBig=1+Math.max(0,tier)*.42 }
