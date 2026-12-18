@@ -404,6 +404,7 @@ function rookieHome(){
   heading('Stacked Bag','Golf, but you play it with cards'); const k=Math.min(Rook.ROUNDS,D.rk+1), N=Rook.ROUND[k], on=fits(D.rook), mid=on?.rookie===k&&on.phase!=='over'&&(on.n||on.strokes), P=R.dailyPlan(today()); menuScene();
   put('home',`<div class="stack">${pinButton()}<button class="who" data-do="rookie">${face(D.pal||'bob')}<span><b>Round ${k}: ${N.name}</b><span>${mid?`You are on hole ${on.n+1} of ${Rook.HOLES}. Keep going.`:N.text}</span></span></button>
     <button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${THEMES[P.theme].name}</b><span>${rival(P.n)?`${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.`:'The full game. Same five holes for everyone.'}</span></span></button>
+    <button class="who" data-do="tour">${face('sal')}<span><b>The Tour</b><span>Build a ridiculous bag and see how far it goes. No timer.</span></span></button>
     ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     <p class="dim mid" style="margin:12px 0 4px">Finish a round to unlock the next one</p>${ladder(D.rk)}<div class="row even" style="margin-top:12px"><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
 }
@@ -813,11 +814,10 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
-// Brand new? No menu, straight onto the first tee. A party link goes to the party instead
+// Everyone starts on the menu. A pin challenge goes straight to the hole, a party link to the party
 let pinLink=false;
 (()=>{ const q=new URLSearchParams(location.search), v=q.get('vs'); if(!v) return; const [n,p,w]=v.split('.'), pin=n[0]==='p', k=+n.slice(pin); if(k>0&&+p>=0){ D.vs={n:pin?'p'+k:k,p:pin?+p/100:+p,name:tag(decodeURIComponent(w||''))||'Your friend'}; pinLink=pin; keep(); setTimeout(()=>toast(`${D.vs.name} challenged you`,pin?`${D.vs.p.toFixed(2)} on Pin #${k}. Beat it.`:`${num(+p)} points on Daily #${n}. Beat it.`,'',3200),1200) } q.delete('vs'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
-const fresh=()=>!D.all&&!D.rk&&!/[?&](party|pass)=/.test(location.search);
-const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&(fresh()||pinLink)) return pinStart(); render() };
+const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&pinLink) return pinStart(); render() };   // everyone else picks from the menu
 hot?.ready?hot.ready(boot):boot(hot?.data);
 if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext,rollDice,yesterdaySheet,Rook,Count,countSheet};
 load3D();
