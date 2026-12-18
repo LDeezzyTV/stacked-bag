@@ -203,3 +203,15 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 revoke execute on function public.tour_board_heat() from public;
 grant execute on function public.tour_board_heat() to anon, authenticated;
+
+-- This week: every daily from Monday to Sunday (UTC), added up. Rewards showing up every day
+create or replace function public.weekly_board(p_day date)
+returns table (place bigint, name text, face text, points bigint, played bigint, me boolean)
+language sql stable security invoker set search_path = '' as $$
+  with w as (select date_trunc('week', p_day::timestamp)::date as a),
+       t as (select s.user_id, least(sum(s.points), 9000000000000000)::bigint as points, count(*) as played from public.scores s, w where s.day >= w.a and s.day < w.a + 7 group by s.user_id),
+       r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.played, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
+  select r.place, r.name, r.face, r.points, r.played, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.name limit 60
+$$;
+revoke execute on function public.weekly_board(date) from public;
+grant execute on function public.weekly_board(date) to anon, authenticated;

@@ -27,7 +27,7 @@ const far=v=>v>20?Math.round(v/5)*5:v, sideways=v=>v?Math.abs(v)+(v<0?' left':' 
 const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
 
 /* ---------- What this browser remembers ---------- */
-const blank=()=>({daily:null,tour:null,lastDone:null,streak:0,played:0,bestDaily:null,bestPoints:0,bestHoles:0,bestTour:0,history:[],tricks:{},tiers:{},best:null,rk:0,heat:0});
+const blank=()=>({daily:null,tour:null,lastDone:null,streak:0,played:0,bestDaily:null,bestPoints:0,bestHoles:0,bestTour:0,history:[],tricks:{},tiers:{},best:null,rk:0,heat:0,remind:0});
 const SAVED=[...Object.keys(blank()),'seen'];
 let D={...blank(),owner:null,sound:true,fast:false,pick:true,level:'auto',auto:matchMedia('(pointer:coarse)').matches?1:2,seen:false,rook:null,all:null};
 try{
@@ -124,12 +124,22 @@ function render(){
 const heading=(a,b)=>{ $('title').textContent=a; $('sub').innerHTML=b };
 
 function menuScene(){ const k=today(), P=R.dailyPlan(k), H=R.newDaily(k).hole; setScene(H); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim(); stage.setRivals?.([]) }
+// Keep the streak alive: how long is left, and a calendar alarm so you don't forget
+function streakBar(done){ const n=streak(); if(!n) return ''; return done||D.lastDone===today()?`<div class="streakbar safe"><b>🔥 ${n}</b><span>day streak. Safe until tomorrow.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>`:`<div class="streakbar"><b>🔥 ${n}</b><span>day streak ends in <em>${untilNext()}</em>. Play today's daily to keep it.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>` }
+const pad=n=>String(n).padStart(2,'0');
+function remindSheet(){ sheet(`<h2>Daily reminder</h2><p class="dim">Pick a time. Your phone's calendar will ping you every day, so you never lose your streak. Remove it from your calendar any time.</p><div class="stack">${[[8,'Morning','8:00 AM'],[12,'Lunch','12:00 PM'],[18,'After work','6:00 PM'],[21,'Evening','9:00 PM']].map(([h,n,t])=>`<button class="deal thin" data-do="remindat" data-h="${h}"><span class="round">⏰</span><span><b>${n}</b><span>${t} every day</span></span></button>`).join('')}</div><button class="text" data-do="shut">Never mind</button>`) }
+function remindAt(h){
+  const d=new Date(); d.setDate(d.getDate()+(d.getHours()>=h?1:0)); const day=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}`, now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Stacked Bag//Daily//EN','BEGIN:VEVENT',`UID:daily-${Date.now()}@stackedbag.app`,`DTSTAMP:${now}`,`DTSTART:${day}T${pad(h)}0000`,`DTEND:${day}T${pad(h)}1000`,'RRULE:FREQ=DAILY','SUMMARY:⛳ Stacked Bag daily','DESCRIPTION:New holes are up. Keep your streak alive: '+SITE.url,'URL:'+SITE.url,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Stacked Bag daily','TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'})); a.download='stacked-bag-daily.ics'; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4e4);
+  D.remind=h; keep(); shut(); sfx.ok(); toast('Reminder ready','Open the file and tap Add to put it in your calendar.','',3200); render();
+}
 function home(){
   if(!open()) return rookieHome();
   heading('Stacked Bag','Golf, but you play it with cards');
   const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
   menuScene();
-  put('home',`<div class="stack">${pinButton()}<button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:rival(P.n)?`<b class="beat">${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.</b>`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
+  put('home',`${streakBar(done)}<div class="stack">${pinButton()}<button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:rival(P.n)?`<b class="beat">${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.</b>`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
     ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     ${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
@@ -419,7 +429,7 @@ function dailyCard(){
   put('',`<h2 class="big">${R.rankOf(S.points,h)}</h2><p>${overUnder(t)}.${v?S.points>=v.p?` You beat ${esc(v.name)}!`:` ${esc(v.name)} wins this one.`:''}${D.streak>1&&D.lastDone===S.key?` That's ${D.streak} days in a row.`:S.points>=D.bestPoints?' Your best daily yet.':` Your best is ${num(D.bestPoints)}.`}</p>
     ${duel([['You',S.points],...(v?[[v.name,v.p]]:[]),['House pro',h]])}
     <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>`);
+    <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>${D.remind?'':'<button class="text" data-do="remind">Remind me to play tomorrow</button>'}`);
   if(v&&S.points>=v.p&&!S.cheered){ S.cheered=1; sfx.win(); confetti(panel,26) }
   if(live()) standing();
 }
@@ -432,7 +442,7 @@ async function standing(){
   if(!S.sent){ el.innerHTML='<p class="dim">Saving your score&hellip;</p>'; try{ await post() }catch(e){ if(S!==G||!$('standing')) return; $('standing').innerHTML=`<p class="dim">${esc(e.message)}</p>${e.code===400?'':'<button class="text" data-do="retry">Try again</button>'}`; return fit() } }
   try{ const a=await (daily?Net.boards.day(S.key):Net.boards.tour()); if(S===G&&$('standing')) $('standing').innerHTML=boardList(a,daily?'day':'tour',5) }catch(e){ if($('standing')) $('standing').innerHTML='' } fit();
 }
-const boardList=(a,kind,max=60)=>{ const rows=a.slice(0,max), mine=a.find(x=>x.me); if(mine&&!rows.includes(mine)) rows.push(mine); return `<ol class="board">${rows.map(x=>`<li class="${x.me?'me':''}"><b>${x.place}</b>${face(CREW[x.face]?x.face:'bob')}<span>${esc(x.name)}</span><span>${kind==='day'?overUnder(x.to_par):kind==='tour'?many(x.holes,'hole')+(x.heat?` <em class="hb">H${x.heat}</em>`:''):many(x.played,'round')}</span><b>${num(x.points)}</b></li>`).join('')}</ol>` };
+const boardList=(a,kind,max=60)=>{ const rows=a.slice(0,max), mine=a.find(x=>x.me); if(mine&&!rows.includes(mine)) rows.push(mine); return `<ol class="board">${rows.map(x=>`<li class="${x.me?'me':''}"><b>${x.place}</b>${face(CREW[x.face]?x.face:'bob')}<span>${esc(x.name)}</span><span>${kind==='day'?overUnder(x.to_par):kind==='week'?many(x.played,'day'):kind==='tour'?many(x.holes,'hole')+(x.heat?` <em class="hb">H${x.heat}</em>`:''):many(x.played,'round')}</span><b>${num(x.points)}</b></li>`).join('')}</ol>` };
 const SQUARE=['⬜','🟩','🟦','🟪','🟧','💎'];
 function shareText(){
   if(S.mode==='pin') return pinText();
@@ -739,12 +749,14 @@ function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one c
   <h3>Weather</h3><ul class="list">${Object.entries(WEATHER).filter(([,w])=>w.wild).map(([k,w])=>`<li><b>${w.name}.</b> ${w.text}</li>`).join('')}</ul>${CLOSE}`) }
 const LEVELS={auto:'Auto',0:'Low',1:'Medium',2:'High'};
 function settingsSheet(){ const t=(k,n,s)=>`<button class="set" role="switch" aria-checked="${!!D[k]}" data-do="toggle" data-k="${k}"><span>${n}<small>${s}</small></span><i></i></button>`; sheet(`<h2>Settings</h2>${t('all','Unlock everything','Turn off to play the rookie rounds')}${t('pick','Caddie picks a club','Every shot starts with the club that fits')}${t('sound','Sound','Swings, splashes and thunder')}${t('fast','Fast mode','Quicker swings, ball flight and scoring')}<div class="set col"><span>Graphics<small>Low saves battery. Auto steps down if things get choppy</small></span><div class="tabs">${['auto',0,1,2].map(k=>`<button data-do="level" data-k="${k}" aria-selected="${String(D.level)===String(k)}">${LEVELS[k]}</button>`).join('')}</div></div>${CLOSE}`) }
-const TABS={day:'Today',all:'All time',tour:'The Tour',mine:'Mine'};
+const TABS={day:'Today',week:'Week',all:'All time',tour:'Tour',mine:'Mine'};
+// The week runs Monday to Sunday, midnight UTC, like the daily
+const weekLeft=()=>{ const n=Date.now(), d=(new Date(n).getUTCDay()+6)%7, m=Math.ceil((7*DAY-d*DAY-n%DAY)/6e4), h=Math.floor(m/60); return h>=24?`${Math.floor(h/24)}d ${h%24}h`:h?`${h}h ${m%60}m`:m+'m' };
 async function boardSheet(tab){
   tab=typeof tab==='string'?tab:live()?'day':'mine'; const mine=D.history.slice(-30).reverse();
   sheet(`<h2>Scores</h2>${live()?`<div class="tabs" role="tablist">${Object.entries(TABS).map(([k,n])=>`<button role="tab" aria-selected="${k===tab}" data-do="tab" data-k="${k}">${n}</button>`).join('')}</div>`:''}<div id="lb" style="min-height:180px">${tab!=='mine'?'<p class="dim">Loading&hellip;</p>':chips([['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Best Tour',D.bestTour?num(D.bestTour):'None'],['Most holes',D.bestHoles]])+(mine.length?`<ol class="board plain">${mine.map(h=>`<li><b>#${h.n}</b><span>${new Date(h.key+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span><span>${h.rank||overUnder(h.par)}</span><b>${num(h.points)}</b></li>`).join('')}</ol>`:'<p class="dim">Finish a daily and it shows up here.</p>')}</div><button class="text" data-do="tricks">Trick shots: ${Object.keys(D.tricks).length} of ${Object.keys(TRICKS).length}</button>${CLOSE}`);
   if(tab==='mine') return; const still=()=>$('lb')&&$('sheet').querySelector(`[data-k="${tab}"][aria-selected=true]`);
-  try{ const a=await (tab==='day'?Net.boards.day(today()):Net.boards[tab]()); if(still()) $('lb').innerHTML=a.length?boardList(a,tab):`<p class="dim">${tab==='day'?'Nobody has posted a score today. Go first.':'Nothing here yet. Be the first.'}</p>` }catch(e){ if(still()) $('lb').innerHTML='<p class="dim">Can\'t reach the scoreboard right now.</p>' }
+  try{ const a=await (tab==='day'||tab==='week'?Net.boards[tab](today()):Net.boards[tab]()); if(still()) $('lb').innerHTML=(a.length?boardList(a,tab):`<p class="dim">${tab==='day'?'Nobody has posted a score today. Go first.':tab==='week'?'Nobody has played a daily this week. Go first.':'Nothing here yet. Be the first.'}</p>`)+(tab==='week'?`<p class="dim mid">Every daily from Monday adds up, so play every day. Resets in ${weekLeft()}.</p>`:'') }catch(e){ if(still()) $('lb').innerHTML='<p class="dim">Can\'t reach the scoreboard right now.</p>' }
 }
 
 /* ---------- Player counts: only whoever runs the game gets these ---------- */
@@ -800,7 +812,7 @@ const DO={
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
-  bag:bagSheet, shut, counts:b=>countSheet(+b.dataset.k||7),
+  bag:bagSheet, shut, remind:()=>remindSheet(), remindat:b=>remindAt(+b.dataset.h), counts:b=>countSheet(+b.dataset.k||7),
   quit(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to give up';return}shut();act({t:'quit'});go()},
   met(){S.met=true;if(S.rookie)S.teed=Rook.ready(S);go()},
   rookie(){ shut(); const o=fits(D.rook), k=Math.min(Rook.ROUNDS,D.rk+1); S=o?.rookie===k&&o.phase!=='over'?o:Rook.start(k,o?.rookie===k-1?o.crew:D.pal?[D.pal]:[]); go() }, pal(b){ S.crew=[D.pal=b.dataset.who]; Rook.deal(S); S.teed=true; sfx.ok(); go() },

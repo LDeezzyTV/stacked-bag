@@ -43,7 +43,7 @@ export const postTour=S=>server({kind:'tour',seed:S.seed,version:S.rv,moves:S.mo
 export async function removeAccount(){ await server({kind:'delete'}); me=null; await sb.auth.signOut({scope:'local'}).catch(()=>{}) }
 // How far new players get. Comes back empty unless this account runs the game
 export const counts=async days=>check(await sb.rpc('step_counts',{p_days:days}));
-export const boards={ day:async d=>check(await sb.rpc('daily_board',{p_day:d})), all:async()=>check(await sb.rpc('all_time_board',{})), tour:async()=>{ const r=await sb.rpc('tour_board_heat',{}); return r.error?check(await sb.rpc('tour_board',{})):check(r) } };
+export const boards={ day:async d=>check(await sb.rpc('daily_board',{p_day:d})), week:async d=>check(await sb.rpc('weekly_board',{p_day:d})), all:async()=>check(await sb.rpc('all_time_board',{})), tour:async()=>{ const r=await sb.rpc('tour_board_heat',{}); return r.error?check(await sb.rpc('tour_board',{})):check(r) } };
 
 // Combine what's on this device with what's in the account, losing nothing
 export function merge(a,b,sameOwner){
