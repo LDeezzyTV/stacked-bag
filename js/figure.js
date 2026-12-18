@@ -16,10 +16,12 @@ export function merge(parts){
   const g=new T.BufferGeometry(); g.setAttribute('position',new T.Float32BufferAttribute(P,3)); g.setAttribute('normal',new T.Float32BufferAttribute(N,3)); g.setAttribute('color',new T.Float32BufferAttribute(K,3)); g.setIndex(I); return g;
 }
 export const vinyl = new T.MeshStandardMaterial({vertexColors:true,roughness:.46,metalness:0});
-const mesh = parts => { const m=new T.Mesh(merge(parts),vinyl); m.castShadow=true; m.receiveShadow=true; return m };
+// Small round bits don't need as many faces as a head does
+const pea=new T.SphereGeometry(1,13,9), lean=p=>p.geo===ball&&Math.max(...[0,1,2].map(i=>Math.hypot(p.m.elements[i*4],p.m.elements[i*4+1],p.m.elements[i*4+2])))<.19?{...p,geo:pea}:p;
+const mesh = list => { const parts=list.map(lean); const m=new T.Mesh(merge(parts),vinyl); m.castShadow=true; m.receiveShadow=true; return m };
 
-const ball=new T.SphereGeometry(1,20,14), dome=new T.SphereGeometry(1,22,10,0,Math.PI*2,0,Math.PI/2), tube=(r,l)=>new T.CapsuleGeometry(r,l,5,12), cyl=(a,b,h,s=18)=>new T.CylinderGeometry(a,b,h,s), ring=(r,t,arc=Math.PI*2)=>new T.TorusGeometry(r,t,8,22,arc);
-const lathe = pts => new T.LatheGeometry(pts.map(p=>new T.Vector2(...p)),22);
+const ball=new T.SphereGeometry(1,26,18), dome=new T.SphereGeometry(1,30,13,0,Math.PI*2,0,Math.PI/2), tube=(r,l)=>new T.CapsuleGeometry(r,l,6,14), cyl=(a,b,h,s=26)=>new T.CylinderGeometry(a,b,h,s), ring=(r,t,arc=Math.PI*2)=>new T.TorusGeometry(r,t,10,32,arc);
+const lathe = pts => new T.LatheGeometry(pts.map(p=>new T.Vector2(...p)),36);
 const dark='#1b1f24';
 const shade=(c,k)=>'#'+new T.Color(c).multiplyScalar(k).getHexString();
 

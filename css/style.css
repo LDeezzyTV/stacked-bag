@@ -148,3 +148,9 @@ textarea{width:100%;height:130px;font:16px/1.4 Rubik,sans-serif;border-radius:11
 #sheet .list{margin:10px 0 14px}#sheet .list li{font-size:15.500px}
 @media(max-width:350px){.card .n{font-size:19px}.card .s2{font-size:13px}.card small{font-size:12px}}
 @media(max-height:700px){.tip{font-size:13.500px;line-height:1.25;padding:7px 11px}.tip b{font-size:15px}#strip{margin:4px 0 0}#hand{padding:12px 0 13px}.card{height:100px;padding-top:7px}.card>svg{height:27px}#say{min-height:50px}.chips dd{font-size:17px}#chain{top:11%}}
+
+/* cards you can't play right now, and picking cards to swap */
+#hand .poor{filter:saturate(.35) brightness(.62)}.nope{animation:nope .28s!important}@keyframes nope{25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+#hand.toss .card:not([aria-pressed=true]){opacity:.92}#hand.toss .card[aria-pressed=true]{transform:translateY(8px);opacity:.75;box-shadow:0 0 0 3.500px var(--bad)}#hand.toss .card[aria-pressed=true]::after{background:var(--bad)}
+.why{background:#072618d9;border-radius:9px;padding:4px 11px;font-size:14px;text-align:center;color:var(--pale);max-width:100%}#multis small{display:block;color:var(--dim);font-size:13px;line-height:1.25}
+.tip u{text-decoration:none;color:var(--bad);font-weight:700}

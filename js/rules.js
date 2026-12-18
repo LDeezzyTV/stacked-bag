@@ -294,32 +294,32 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0}={},real=false){
   if(!clubs.length) return {ok:false,why:'Add a club to hit, or swap these.',left};
   if(clubs.length>(two?2:1)) return {ok:false,why:(two?'Two clubs at most.':'One club per shot.')+' Drop one, or swap these.',left};
   const by=new Set(), parts=[], lie=zoneAt(H,S.pos,S.side), laters=[];
-  const x={S,H,cards,ids:cards.map(c=>c.id),i:0,y:0,m:0,xm:1,f:0,adds:[],played:[],last:null,boost:0,charge:S.charge,spent:0,skips:0,skipPay:0,pull:0,flips:0,orbit:0,bank:0,sight:0,curve:0,slices:S.slices||0,aim,steady:false,gimme:false,lie,paid:cards.reduce((a,c)=>a+costOf(c),0),struck:false,
+  const x={S,H,cards,ids:cards.map(c=>c.id),i:0,y:0,m:0,xm:1,f:0,adds:[],played:[],last:null,boost:0,charge:S.charge,spent:0,skips:0,skipPay:0,pull:0,flips:0,orbit:0,bank:0,sight:0,curve:0,slices:S.slices||0,from:[],src:'',aim,steady:false,gimme:false,lie,paid:cards.reduce((a,c)=>a+costOf(c),0),struck:false,
     crew:id=>{const n=count(S,id);if(n)by.add(id);return n}, add(v,n){ if(wx==='eclipse'&&!n&&!x.steady){v=-v;by.add('weather')} x.y+=v; if(!n||n!=='quiet') parts.push({v,n:n||CARDS[x.now.id].name,k:'add'}); if(!n) x.adds.push([v]) },
-    mul(v,n){x.y*=v;parts.push({v,n:n||CARDS[x.now.id].name,k:'mul'})}, multi:v=>x.m+=v, xmulti:v=>x.xm*=v, flair:v=>x.f+=v, later:f=>laters.push(f), sliced(){const b=x.crew('bob');x.multi(.5+.5*x.crew('lou')+.5*b*x.slices);x.slices++;if(!b)x.bend(10)}, bend(v){x.curve+=v},
+    mul(v,n){x.y*=v;parts.push({v,n:n||CARDS[x.now.id].name,k:'mul'})}, multi(v,n){x.m+=v;x.why(v,n)}, xmulti(v,n){x.xm*=v;x.why(v,n,'x')}, why(v,n,k){if(v)x.from.push([n||x.src||'',v,k])}, flair:v=>x.f+=v, later:f=>laters.push(f), sliced(){const b=x.crew('bob');x.multi(.5+.5*x.crew('lou')+.5*b*x.slices);x.slices++;if(!b)x.bend(10)}, bend(v){x.curve+=v},
     again:c=>{const d=CARDS[c.id];if(d.yards){const v=yardsOf(S,c).v;x.y+=v;parts.push({v,n:d.name,k:'club'})}else d.do(x)}};
   const firstMod=cards.find(c=>!isClub(c));
   cards.forEach((c,i)=>{
-    const d=CARDS[c.id]; let k=1; x.i=i; x.now=c;
-    if(x.boost){k+=x.boost;x.boost=0} if(S.charged===c.u){k++;x.struck=true} if(c===firstMod){ if(wx==='aurora'){k++;by.add('weather')} k+=x.crew('carl'); x.multi(.25*count(S,'carl')) } if(i===cards.length-1) k+=x.crew('eddie');
+    const d=CARDS[c.id]; let k=1; x.i=i; x.now=c; x.src=d.name;
+    if(x.boost){k+=x.boost;x.boost=0} if(S.charged===c.u){k++;x.struck=true} if(c===firstMod){ if(wx==='aurora'){k++;by.add('weather')} k+=x.crew('carl'); x.multi(.25*count(S,'carl'),CREW.carl.name) } if(i===cards.length-1) k+=x.crew('eddie');
     for(let j=0;j<k;j++){
       if(d.yards){ const w=yardsOf(S,c); w.by.forEach(b=>by.add(b)); x.y+=w.v; parts.push({v:w.v,n:d.name,k:'club'}) } else d.do(x);
-      if(c.id==='banana') x.sliced(); if(c.id==='twin') x.charge+=2; if(c.id==='glass') x.xmulti(2); if(c.id==='cannon') x.multi(1); if(c.id==='loyal') x.multi(.4); if(c.id==='faithful'&&c.g) x.multi(.2*c.g); if(c.id==='driver'&&has(S,'gus')) x.multi(.5); if(d.art==='iron'&&has(S,'ike')) x.multi(.4*count(S,'ike')); if((d.art==='wedge'||c.id==='loyal')&&has(S,'penny')) { x.flair(100*x.crew('penny')); x.multi(.25*count(S,'penny')) }
+      if(c.id==='banana') x.sliced(); if(c.id==='twin') x.charge+=2; if(c.id==='glass') x.xmulti(2); if(c.id==='cannon') x.multi(1); if(c.id==='loyal') x.multi(.4); if(c.id==='faithful'&&c.g) x.multi(.2*c.g); if(c.id==='driver'&&has(S,'gus')) x.multi(.5,CREW.gus.name); if(d.art==='iron'&&has(S,'ike')) x.multi(.4*count(S,'ike'),CREW.ike.name); if((d.art==='wedge'||c.id==='loyal')&&has(S,'penny')) { x.flair(100*x.crew('penny')); x.multi(.25*count(S,'penny'),CREW.penny.name) }
       if(c.up&&!d.yards&&!d.cost) x.multi(.25);
     }
-    if(d.once&&has(S,'rusty')) x.multi(x.crew('rusty')); x.played.push(c); x.last=c;
+    if(d.once&&has(S,'rusty')) x.multi(x.crew('rusty'),CREW.rusty.name); x.played.push(c); x.last=c;
   });
   if(clubs.length>1) by.add('dale');
-  const team=crewOf(S), ring=(hook,...a)=>team.forEach(id=>{ const f=HOOKS[id]?.[hook]; if(f&&f(...a)!==false&&(hook!=='end'||id!=='moe'||cards.length===1)) by.add(id) });
+  const team=crewOf(S), ring=(hook,...a)=>team.forEach(id=>{ const f=HOOKS[id]?.[hook]; x.src=CREW[id].name; if(f&&f(...a)!==false&&(hook!=='end'||id!=='moe'||cards.length===1)) by.add(id) });
   x.now=null; ring('end',x);
   if(!x.steady){
     const cost=COST[lie]; if(cost){ const pal=easyLie(S,lie); if(pal) by.add(pal); else x.add(-cost*(H.boss==='thick'?2:1),lie) }
     const w=windNow(S); if(w){ x.add(w,'wind'); if(w!==at(S.winds,S.shots)*(wx==='gale'?2:1)) by.add('wendy') }
     if(wx==='rain') x.add(-10,'rain'); if(wx==='heat') x.mul(1.1,'heat');
   }
-  if(x.flips&&real) for(let j=0;j<x.flips;j++) if(roll(S,'hero'+j)<.5) x.xmulti(3); else x.xmulti(.5);
+  if(x.flips&&real) for(let j=0;j<x.flips;j++) if(roll(S,'hero'+j)<.5) x.xmulti(3,'Heads'); else x.xmulti(.5,'Tails');
   const clean=Math.min(99995,Math.max(5,five(x.y))); let y=Math.max(5,clean+off), laps=0; if(off) parts.push({v:off,n:'timing',k:'add'});
-  const carry=y; if(x.orbit&&y>=500){ laps=Math.floor(y/500); y=Math.max(5,y%500); x.m+=2*laps*x.orbit }
+  const carry=y; if(x.orbit&&y>=500){ laps=Math.floor(y/500); y=Math.max(5,y%500); x.m+=2*laps*x.orbit; x.why(2*laps*x.orbit,laps>1?laps+' laps':'A lap') }
   // Where it goes. e = yards past the flag along your line, l = yards right of that line
   const D=toFlag(S), dy=H.pin-S.pos, ds=H.ps-S.side, len=root(dy,ds), uy=len<1?1:dy/len, us1=len<1?0:ds/len, bad=levelOf(off)+Math.abs(dir);
   let e=y-D, l=aim+x.curve+(x.ids.includes('finder')?0:sideMiss(wx==='eclipse'?-dir:dir,carry)), oops=null, hit=null;
@@ -329,9 +329,9 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0}={},real=false){
     if(M.luck){ e=five(e/2); l=five(l/2) } else{ e=Math.max(5-D,e+(M.y||0)); l+=(l<0?-1:l>0?1:roll(S,'way')<.5?-1:1)*(M.s||0) }
   }
   let to=spot(), zone=zoneAt(H,...to), skipAt=null, skipped=0, putts=0, free=false, kicked=null;
-  if(x.bank&&Math.abs(to[1])>WILD&&TROUBLE[zone]){ kicked=to; to=[to[0],Math.sign(to[1])*15]; zone=zoneAt(H,...to); x.m+=1.5*x.bank; x.banked=true }
+  if(x.bank&&Math.abs(to[1])>WILD&&TROUBLE[zone]){ kicked=to; to=[to[0],Math.sign(to[1])*15]; zone=zoneAt(H,...to); x.m+=1.5*x.bank; x.why(1.5*x.bank,'Bank shot'); x.banked=true }
   if(zone==='path'){ kicked=to; to=[to[0]+(uy<0?-40:40),to[1]]; zone=zoneAt(H,...to); if(zone==='path') zone='rough' }
-  if(zone==='water'&&(x.skips||has(S,'skip')||wx==='snow')){ skipAt=to; const jumps=Math.max(1,x.skips), hop=()=>{ to=[Math.round(to[0]+uy*40),Math.round(to[1]+us1*40)]; zone=zoneAt(H,...to); if(zone==='path') zone='rough' }; hop(); skipped=1; if(zone==='water'&&jumps>1){ hop(); skipped=2 } x.m+=skipped*(x.skipPay+.5*x.crew('skip')); if(wx==='snow') by.add('weather') }
+  if(zone==='water'&&(x.skips||has(S,'skip')||wx==='snow')){ skipAt=to; const jumps=Math.max(1,x.skips), hop=()=>{ to=[Math.round(to[0]+uy*40),Math.round(to[1]+us1*40)]; zone=zoneAt(H,...to); if(zone==='path') zone='rough' }; hop(); skipped=1; if(zone==='water'&&jumps>1){ hop(); skipped=2 } const pay=skipped*(x.skipPay+.5*x.crew('skip')); x.m+=pay; x.why(pay,skipped>1?skipped+' skips':'A skip'); if(wx==='snow') by.add('weather') }
   if(x.pull&&zone!=='out'){ const gy=H.pin-to[0], gs=H.ps-to[1], d=root(gy,gs), k=d<=x.pull?1:x.pull/d, t=[Math.round(to[0]+gy*k),Math.round(to[1]+gs*k)], z=zoneAt(H,...t); if(d&&(z!=='water'||zone==='water')){to=t;zone=z==='path'?'rough':z} }
   const miss=Math.round(root(to[0]-H.pin,to[1]-H.ps)), wet=zone==='water'||zone==='out', raw=miss, on=zone==='green'||zone==='hole';
   if(zone==='green'){
@@ -340,12 +340,14 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0}={},real=false){
       if(putts>1&&clubs.some(c=>c.up&&(CARDS[c.id].art==='wedge'||c.id==='loyal'))) putts=1; if(putts>1&&has(S,'juan')){putts=1;by.add('juan')} }
   }
   if(wet&&has(S,'molly')&&!S.used.molly){free=true;by.add('molly')}
-  if(oops&&x.crew('carla')) x.multi(1.5*x.crew('carla'));
+  if(oops&&x.crew('carla')) x.multi(1.5*x.crew('carla'),CREW.carla.name);
   const p={ok:true,carry,clean,parts,to,zone,miss,raw,putts,skipAt,skipped,laps,dir:S.pos>H.pin?-1:1,wet,free,two:clubs.length>1,cards,left,charge:x.charge,flips:x.flips,paid:x.paid,tricks:[],aim,curve:x.curve,sight:x.sight,kicked,banked:!!x.banked,oops,hit,slices:x.slices};
-  x.multi(.1*(cards.length-1)); laters.forEach(f=>f(p)); ring('land',x,p);
-  if(!wet) for(const id in TRICKS) if(TRICKS[id].t(x,p)){ p.tricks.push(id); x.multi(TRICKS[id].m) }
+  x.multi(.1*(cards.length-1),cards.length+' cards'); x.src='Juice'; laters.forEach(f=>f(p)); ring('land',x,p);
+  if(!wet) for(const id in TRICKS) if(TRICKS[id].t(x,p)){ p.tricks.push(id); x.multi(TRICKS[id].m,TRICKS[id].name) }
   if(wet){ p.m=0; p.xm=1; p.f=0; p.tier=-1 }
   else{ p.m=r2(x.m); p.xm=r2(x.xm); const got=x.m+(x.xm-1)*2; p.tier=0; TIERS.forEach((t,i)=>{if(got>=t.need)p.tier=i}); p.f=x.f+TIERS[p.tier].flair+(zone==='hole'?150:on?(miss<=5?60:30):zone==='fairway'?10:0) }
+  // Add up the pieces that share a name: [name, amount, 'x' if it multiplies]
+  p.from=[]; if(!wet) for(const [n,v,k] of x.from){ const was=p.from.find(f=>f[0]===n&&f[2]===k); if(was) was[1]=r2(k?was[1]*v:was[1]+v); else p.from.push([n,r2(v),k]) }
   p.by=[...by]; return p;
 }
 // Play it. Changes the score, the ball, the hand and sometimes the hole
@@ -354,7 +356,7 @@ export function play(S,us,{off=0,dir=0,aim=S.aim||0,sec=0,late=false}={}){
   const tour=S.mode==='tour'; S.moves?.push({t:'hit',u:[...us],aim,off,dir,...(tour?{}:{sec,late})});
   S.strokes+=p.free?0:1+(p.wet?1:0)+p.putts; S.shots++; if(p.two) S.used.dale=1; if(p.free) S.used.molly=1;
   S.multi=r2(S.multi+p.m); S.xm=r2(S.xm*p.xm); S.flair+=p.f; S.charge=p.charge; S.slices=p.slices; S.saved=has(S,'zoe')?Math.min(6,Math.max(0,p.left)):0;
-  S.log.push({cards:p.cards.map(c=>c.id),carry:p.carry,zone:p.zone,putts:p.putts,free:p.free,off,dir,sec,late,oops:p.oops,skip:p.skipped>0,tier:p.tier,m:p.m,xm:p.xm,tricks:p.tricks});
+  S.log.push({cards:p.cards.map(c=>c.id),carry:p.carry,zone:p.zone,putts:p.putts,free:p.free,off,dir,sec,late,oops:p.oops,skip:p.skipped>0,tier:p.tier,m:p.m,xm:p.xm,tricks:p.tricks,from:p.from});
   if(!p.wet) [S.pos,S.side]=p.zone==='hole'?[H.pin,H.ps]:p.to; S.aim=0; if(p.oops) S.dazed=MISHAPS[p.oops].focus||0;
   for(const c of p.cards){
     const d=CARDS[c.id], own=S.bag?.find(b=>b.u===c.u); if(c.id==='loyal') continue; lift(S,c.u);
@@ -364,7 +366,7 @@ export function play(S,us,{off=0,dir=0,aim=S.aim||0,sec=0,late=false}={}){
   const home=p.zone==='hole'||p.zone==='green';
   if(home||S.strokes>=H.par+DAILY.over){
     S.gaveUp=!home; S.phase='hole'; S.result=scoreHole(S); S.done++;
-    S.holes.push({par:H.par,strokes:S.strokes,log:S.log,home,points:S.result.total,world:H.world,weather:H.weather}); S.points=Math.min(9e15,S.points+S.result.total); S.streak=S.result.under?S.streak+1:S.result.d===0&&home&&has(S,'hank')?S.streak:0;
+    S.holes.push({par:H.par,strokes:S.strokes,log:S.log.map(({from,...l})=>l),home,points:S.result.total,world:H.world,weather:H.weather}); S.points=Math.min(9e15,S.points+S.result.total); S.streak=S.result.under?S.streak+1:S.result.d===0&&home&&has(S,'hank')?S.streak:0;
     if(tour) settle(S);
   } else { p.event=shake(S); fillFocus(S); deal(S) }
   return p;
@@ -391,7 +393,7 @@ export function scoreHole(S){
   const H=S.hole, d=S.strokes-H.par, home=!S.gaveUp, under=home&&d<0, list=[]; let m=S.multi, xm=S.xm;
   const add=(n,v)=>{v=r2(v);if(v){list.push([n,v]);m+=v}}, times=(n,v)=>{list.push([n,v,'x']);xm*=v}, base=home?basePoints(S.strokes,H.par):0, daily=S.mode==='daily';
   const speed=daily?S.log.reduce((a,l)=>a+Math.round(l.sec),0):0;
-  S.log.forEach((l,i)=>{ if(l.tier<0) return; const n=`Shot ${i+1}: `+(l.tricks?.length?l.tricks.map(t=>TRICKS[t].name).join(', '):TIERS[l.tier].name); if(l.m) list.push([n,l.m]); if(l.xm!==1) list.push([n,l.xm,'x']) });
+  S.log.forEach((l,i)=>{ if(l.tier<0) return; const n=`Shot ${i+1}: `+(l.tricks?.length?l.tricks.map(t=>TRICKS[t].name).join(', '):TIERS[l.tier].name); const why=k=>l.from?.filter(f=>!!f[2]===k); if(l.m) list.push([n,l.m,undefined,why(false)]); if(l.xm!==1) list.push([n,l.xm,'x',why(true)]) });
   if(home){
     if(WEATHER[H.weather].wild&&under) add('Beat the '+WEATHER[H.weather].name.toLowerCase(),.5);
     if(d<=0&&S.log.some(l=>l.zone==='water'||l.zone==='out')) add('Comeback',.5);

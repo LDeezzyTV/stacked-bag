@@ -28,6 +28,7 @@ try{
   const now=localStorage.getItem('stackedbag.v4'), old=JSON.parse(localStorage.getItem('stackedbag.v3')||'null');
   if(now) Object.assign(D,JSON.parse(now)); else if(old) for(const k of ['lastDone','streak','played','owner','sound','fast']) D[k]=old[k]??D[k]; // scores were on another scale before
 }catch(e){}
+if(D.gfx!==2){ D.gfx=2; D.auto=matchMedia('(pointer:coarse)').matches?1:2 }   // older versions could get stuck on low after a slow start
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null;                       // S is the game on screen, or null on the menu
 const keep=()=>{ try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
@@ -54,11 +55,11 @@ async function load3D(){
   }catch(e){ console.warn(e); canvas.hidden=true; document.body.classList.add('ready','flat') }
 }
 const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
-let last=0, slow=0, frames=0, roomy=false;   // roomy = this device could handle nicer graphics
+let last=0, slow=.016, frames=0, lag=0, capped=false, roomy=false;   // roomy = this device could handle nicer graphics
 function loop(now){
   requestAnimationFrame(loop); const dt=Math.min(.1,(now-last)/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
   // On Auto, drop the graphics a notch when a device can't keep up
-  if(D.level==='auto'&&!document.hidden&&++frames>25){ slow=slow*.97+dt*.03; if(D.auto>0&&slow>.034){ D.auto--; D.capped=true; slow=0; frames=0; stage.setLevel(D.auto); keep() } else if(frames>300&&slow<.0145&&D.auto<2&&!D.capped) roomy=true }
+  if(D.level==='auto'&&!document.hidden&&++frames>40){ slow=slow*.97+dt*.03; if(dt>.034) lag++; if(frames%90===0){ if(D.auto>0&&lag>55){ D.auto--; capped=true; roomy=false; frames=0; stage.setLevel(D.auto); keep() } else if(slow<.0185&&lag<6&&D.auto<2&&!capped) roomy=true; lag=0 } }
 }
 let shown='';
 function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; frames=0; if(jump){ canvas.classList.add('swap'); if(roomy){ roomy=false; D.auto++; stage.setLevel(D.auto); keep() } } stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
@@ -125,23 +126,37 @@ function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of 
 
 /* ---------- Playing a hole ---------- */
 const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-let peeked=null;      // the card whose text is showing
+let peeked=null, tossing=false;      // the card whose text is showing, and whether you are picking cards to swap
+const maxClubs=()=>R.has(S,'dale')&&!S.used.dale?2:1, cardBy=u=>S.hand.find(c=>c.u===u);
+// Focus left after playing these cards in this order
+const focusAfter=us=>us.reduce((f,u,i)=>f-R.costOf(cardBy(u))+(i===0&&cardBy(u).id==='quick'?2:0),S.focus);
+// What the selection becomes if you tap this card, or null if you can't
+function tapped(u){
+  const c=cardBy(u), d=CARDS[c.id]; if(d.dead) return null;
+  if(S.sel.includes(u)){ const us=S.sel.filter(x=>x!==u); while(us.length&&focusAfter(us)<0) us.pop(); return us }
+  if(tossing) return [...S.sel,u]; if(d.use) return R.costOf(c)<=S.focus?[u]:null;
+  let us=S.sel.filter(x=>!CARDS[cardBy(x).id].use); const clubs=us.filter(x=>R.isClub(cardBy(x)));
+  us=R.isClub(c)&&clubs.length>=maxClubs()?us.map(x=>x===clubs.at(-1)?u:x):[...us,u]; return focusAfter(us)>=0?us:null;      // a second club takes the first one's place
+}
 function playing(){
   const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
   put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],['Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'0':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
     <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span id="focus"></span><span id="score"></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
     <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>`);
-  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; update(); if(daily) startClock();
+  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; tossing=false; update(); if(daily) startClock();
 }
+// Where the multi comes from, apart from the trick shots that get their own tag
+const bits=a=>(a||[]).map(([n,v,k])=>`${k?'×'+mult(v):signed(+v.toFixed(2))} ${/^\d/.test(n)?'for ':''}${esc(n)}`), why=p=>bits(p.from.filter(f=>!p.tricks.some(t=>TRICKS[t].name===f[0]))).join(', ');
 function update(){
-  if(!$('say')) return; const p=R.plan(S,S.sel), H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
-  for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':i+1 }
+  if(!$('say')) return; const p=tossing?{ok:false,why:''}:R.plan(S,S.sel), H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
+  for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':tossing?'×':i+1; c.classList.toggle('poor',i<0&&!tapped(+c.dataset.u)) } $('hand').classList.toggle('toss',tossing);
   for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'' }
-  const hit=$('hit'); hit.disabled=busy||!(p.ok||(use&&!broke)); hit.textContent=use?'Use it':'Hit it';
-  $('swap').disabled=busy||!S.sel.length||!S.swaps||S.sel.some(u=>CARDS[S.hand.find(c=>c.u===u).id].dead); $('swap').textContent=`Swap (${S.swaps})`;
+  const hit=$('hit'); hit.disabled=busy||!(tossing||p.ok||(use&&!broke)); hit.textContent=tossing?'Keep my hand':use?'Use it':'Hit it'; hit.className=tossing?'alt':'go';
+  const sw=$('swap'); sw.disabled=busy||!S.swaps||(tossing&&!S.sel.length); sw.className=tossing?'go':'alt'; sw.textContent=tossing?`Swap ${S.sel.length||''}`.trim():`Swap (${S.swaps})`;
   const say=$('say');
-  if(!S.sel.length) say.innerHTML=S.msg?`<strong>${S.msg[0]}</strong><span>${S.msg[1]}</span>`:H.weather!=='clear'?`<strong>${WEATHER[H.weather].name}</strong><span>${WEATHER[H.weather].text}</span>`:'<strong>Tap a club, then stack cards on it</strong><span>They play in the order you tap them.</span>';
+  if(tossing) say.innerHTML=`<strong>Tap the cards you don't want</strong><span>You get new ones back. ${many(S.swaps,'swap')} left on this hole.</span>`;
+  else if(!S.sel.length) say.innerHTML=S.msg?`<strong>${S.msg[0]}</strong><span>${S.msg[1]}</span>`:H.weather!=='clear'?`<strong>${WEATHER[H.weather].name}</strong><span>${WEATHER[H.weather].text}</span>`:'<strong>Tap a club, then stack cards on it</strong><span>They play in the order you tap them.</span>';
   else if(use) say.innerHTML=`<strong>${CARDS[use.id].name}</strong><span>${broke?'You need more Focus to use this.':'Use it now, before you swing.'}</span>`;
   else if(!p.ok) say.innerHTML=`<span>${p.why}</span>`;
   else{
@@ -156,8 +171,8 @@ function update(){
   const pv=p.ok&&!fog?R.preview(S,p):null, pts=pv?pv.base+pv.flair:S.flair, x=pv?pv.x:Math.max(.5,1+S.multi)*S.xm;
   $('score').innerHTML=`${p.ok&&p.flips&&!fog?'<u>plus a coin flip</u>':''}<i class="pts">${num(pts)}</i><i class="x">×</i><i class="mul">${mult(x)}</i>${pv?.home?`<b class="${S.cut?(pv.total>=S.cut?'good':'bad'):''}">${num(pv.total)}</b>`:''}`;
   // Tier, trick shots and the last card you tapped float over the course
-  const news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=peeked!=null&&S.hand.find(c=>c.u===peeked), pills=p.ok&&!fog&&!p.wet?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
-  $('float').innerHTML=busy?'':(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'');
+  const short=peeked!=null&&!tossing&&!S.sel.includes(peeked)&&cardBy(peeked)&&!CARDS[cardBy(peeked).id].dead?Math.max(0,-(CARDS[cardBy(peeked).id].use?S.focus-R.costOf(cardBy(peeked)):focusAfter([...S.sel.filter(x=>!CARDS[cardBy(x).id].use),peeked]))):0, news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=peeked!=null&&S.hand.find(c=>c.u===peeked), pills=p.ok&&!fog&&!p.wet?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
+  $('float').innerHTML=busy?'':(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}${short?` <u>You need ${short} more.</u>`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'')+(p.ok&&!fog&&why(p)?`<div class="why">${why(p)}</div>`:'');
   strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
   [...$('crew').children].forEach((b,i)=>b.classList.toggle('on',!!p.ok&&p.by.includes(b.dataset.tip==='uma'?R.crewOf(S)[i]:b.dataset.tip)));
 }
@@ -185,7 +200,7 @@ let clockT=0, lastTick=0;
 function startClock(){ S.left??=DAILY.clock; $('clock').hidden=false; clearInterval(clockT); lastTick=performance.now(); drawClock(); clockT=setInterval(tickClock,100) }
 function tickClock(){ const n=performance.now(), dt=Math.min(.5,(n-lastTick)/1000); lastTick=n; if(S?.mode!=='daily'||S.phase!=='play'||!S.teed){clearInterval(clockT);$('clock').hidden=true;return} if(busy||document.hidden||!$('sheet').hidden) return; const was=Math.ceil(S.left); S.left=Math.max(0,S.left-dt); const now=Math.ceil(S.left); if(now!==was){ if(now<=5&&now>0) sfx.tick(); if(now%5===0) save() } drawClock(); if(S.left<=0) timeUp() }
 function drawClock(){ $('secs').textContent=Math.ceil(S.left); $('ring').style.strokeDashoffset=100-S.left/DAILY.clock*100; $('clock').classList.toggle('low',S.left<=5) }
-function timeUp(){ let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],{aim:0,off:-10,dir:rnd(2)?1:-1,sec:0,late:true}) }
+function timeUp(){ if(tossing){tossing=false;S.sel=[]} let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],{aim:0,off:-10,dir:rnd(2)?1:-1,sec:0,late:true}) }
 /* ---------- The swing: stop the needle once for distance, once for direction ----------
    The fancier the shot, the faster the needle and the smaller the sweet spot. Weather messes with it too. */
 async function meter(us){
@@ -264,13 +279,13 @@ function tally(then){
   put('tally',`<h2 class="big">${S.gaveUp?'Picked up':R.scoreName(S.strokes,S.hole.par)+(d<0?'!':'')}</h2><p class="dim">${many(S.strokes,'stroke')} on a par ${S.hole.par}</p>
     <div class="sum"><i class="pts" id="pts">0</i><i class="x">×</i><i class="mul" id="mul">1</i></div><ul id="multis"></ul><div class="total"><strong id="total">${r.base?'&nbsp;':'0 points'}</strong></div>${S.cut?`<div class="cutbar" id="cutbar"><i></i><span>To beat: ${num(S.cut)}</span></div>`:''}<p id="verdict" class="dim"></p>${then}`);
   const box=$('multis'), tick=(id,v)=>{ const e=$(id); if(!e) return; e.textContent=v; e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump') };
-  const line=(n,v,c='')=>{ const id=Object.keys(CREW).find(k=>CREW[k].name===n), l=document.createElement('li'); l.className=c; l.innerHTML=`${id?face(id):''}<span>${esc(n)}</span><b>${v}</b>`; box.append(l); box.scrollTop=1e4; if(id) stage.cheer([id]) };
+  const line=(n,v,c='',w)=>{ const id=Object.keys(CREW).find(k=>CREW[k].name===n), l=document.createElement('li'); l.className=c; l.innerHTML=`${id?face(id):''}<span>${esc(n)}${w?.length>1||w?.length&&!n.includes(w[0][0])?`<small>${bits(w).join(', ')}</small>`:''}</span><b>${v}</b>`; box.append(l); box.scrollTop=1e4; if(id) stage.cheer([id]) };
   const end=()=>{ tick('total',num(r.total)+' points'); if(S.cut){ const b=$('cutbar'); b.className='cutbar '+(S.beat?'made':'missed'); b.firstChild.style.width=Math.min(100,r.total/S.cut*100)+'%'; $('verdict').innerHTML=(S.beat?`You made the cut${r.total>=3*S.cut?' by a mile':''}. `:'You missed the cut. ')+(S.change<0?`That costs ${many(-S.change,'ball')}. `:S.change>0?`You win back ${many(S.change,'ball')}. `:'')+`<b>+$${S.earned}</b>` } fit() };
   if(S.gaveUp){ $('pts').textContent='0'; box.hidden=true; $('verdict').textContent=`${DAILY.over} over is the limit, so you pick up and move on.`; return end() }
   (async()=>{ const gap=calm||S.counted?0:Math.max(D.fast?60:90,Math.min(D.fast?130:270,(D.fast?1400:2900)/(r.list.length+3))); let p=r.base, m=1, xm=1;
-    const pay=async(n,v,f,c)=>{ if(run!==counting||!$('pts')) return false; f(); line(n,v,c); if(gap) await wait(gap); return run===counting&&$('pts') };
+    const pay=async(n,v,f,c,w)=>{ if(run!==counting||!$('pts')) return false; f(); line(n,v,c,w); if(gap) await wait(gap); return run===counting&&$('pts') };
     if(!await pay(R.scoreName(S.strokes,S.hole.par),num(r.base),()=>{tick('pts',num(p));gap&&sfx.slam()})) return; if(r.flair-r.speed&&!await pay('Flair','+'+num(r.flair-r.speed),()=>{p+=r.flair-r.speed;tick('pts',num(p));gap&&sfx.slam()})) return; if(r.speed&&!await pay('Speed bonus','+'+r.speed,()=>{p+=r.speed;tick('pts',num(p))})) return;
-    for(const [i,[n,v,k]] of r.list.entries()) if(!await pay(n,k?'×'+mult(v):signed(+v.toFixed(2)),()=>{ if(k)xm*=v;else m+=v; tick('mul',mult(Math.max(.5,m)*xm)); if(gap) k?sfx.times():sfx.multi(Math.min(i,12)) },k?'times':'')) return;
+    for(const [i,[n,v,k,w]] of r.list.entries()) if(!await pay(n,k?'×'+mult(v):signed(+v.toFixed(2)),()=>{ if(k)xm*=v;else m+=v; tick('mul',mult(Math.max(.5,m)*xm)); if(gap) k?sfx.times():sfx.multi(Math.min(i,12)) },k?'times':'',w)) return;
     if(gap) await wait(gap); if(run!==counting||!$('pts')) return; $('mul').textContent=mult(r.x); if(gap){ sfx.slam(); sfx.coin(); if(S.cut) S.beat?sfx.ok():sfx.lose(); if(S.cut?r.total>=3*S.cut:r.total>=5000){ stage.excite?.(1); sfx.crowd(.8) } } S.counted=true; end() })();
 }
 function scored(){
@@ -351,7 +366,8 @@ function bagSheet(){ const a=sorted(S.bag); sheet(`<h2>Your bag</h2><p class="di
 function pickSheet(title,text,f,act){ sheet(`<h2>${title}</h2><p class="dim">${text}</p><div class="bag">${sorted(S.bag.filter(f)).map(c=>fold(c,flat(),{tag:'button',attr:`data-do="choosecard" data-u="${c.u}"`})).join('')}</div><p id="tell">Tap a card.</p><button class="go" id="sure" data-do="${act}" disabled>Pick a card</button><button class="text" data-do="shut">Never mind</button>`) }
 function caddieSheet(id){ const sell=S.mode==='tour'&&['shop','map','draft','loot','rest'].includes(S.phase); sheet(`<div class="meet">${face(id)}<span><h2>${CREW[id].name}</h2><span>${CREW[id].text}</span></span></div><div class="row even"><button class="go" data-do="shut">Done</button>${sell?`<button class="alt" data-do="sell" data-who="${id}">Sell for $${R.sellPrice(id)}</button>`:''}</div>`) }
 function trickSheet(){ const n=Object.keys(D.tricks).length, all=Object.keys(TRICKS).length; sheet(`<h2>Trick shots</h2><p class="dim">${n===all?'You have hit every one. Respect.':`You have hit ${n} of ${all}. Pull one off and it adds to the multi every time.`}</p><ul class="tricks">${Object.entries(TRICKS).map(([id,t])=>`<li class="${D.tricks[id]?'got':''}"><span><b>${t.name}</b>${t.text}</span><em>+${t.m}</em>${D.tricks[id]?`<small>Hit ${D.tricks[id]===1?'once':num(D.tricks[id])+' times'}</small>`:''}</li>`).join('')}</ul><h3>How rare was that?</h3><p>Every shot gets a rating from how much multi it earns. The rarer it is, the more flair it pays.</p><div class="ladder">${TIERS.map((t,i)=>`<div>${tierTag(i)}<span>${t.flair?`+${num(t.flair)} flair`:'No bonus'}</span><b>${D.tiers[i]?num(D.tiers[i]):'—'}</b></div>`).join('')}</div>${CLOSE}`) }
-function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot ${R.COST.rough} yards, sand costs ${R.COST.sand}, trees cost ${R.COST.trees}. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Bad hand? Select the cards you hate and swap them.</li></ul>
+function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot ${R.COST.rough} yards, sand costs ${R.COST.sand}, trees cost ${R.COST.trees}. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Bad hand? Tap Swap, pick the cards you hate and get new ones. You get ${R.SWAPS} swaps a hole.</li>
+  <li>Cards you can't play right now are faded out. Tapping a different club trades it for the one you picked.</li></ul>
   <h3>Points × multi</h3><p>Your score on the hole plus flair makes the points. Combos, trick shots and caddies make the multi. Hitting a plain club at the flag is safe but small. Slice into Hook, wind up then Unload, or stack everything on one swing and it gets silly. Every stroke over par cuts the hole in half again.</p>
   <h3>The swing</h3><p>Once you pick your cards you stop the needle twice. The first is distance, the second is left or right. Both dead centre is a perfect swing and adds to your multi. Miss badly and you are in the trees, the water or out of bounds, and something stupid might happen to your ball on the way. More cards make it faster, and the weather messes with it.</p>
   <h3>Left and right</h3><p>The arrows aim you 10 or 20 yards off the flag. Use them to go around trouble, or to make room for a shot that bends. A Slice bends right and a Hook bends left, so one after the other goes straight.</p>
@@ -419,7 +435,7 @@ const DO={
   tell(b){const c=S.bag.find(c=>c.u==b.dataset.u);for(const x of $('sheet').querySelectorAll('.card'))x.setAttribute('aria-pressed',x===b);$('tell').textContent=CARDS[c.id].name+': '+about(c);sfx.tap()},
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
-  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;D.capped=false}frames=slow=0;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
+  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;capped=false}frames=lag=0;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   async share(b){const t=shareText();try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
@@ -427,13 +443,13 @@ function leave(){ Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; k
 function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
-  if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit') return hit(); if(b.id==='swap'){ if(!busy&&R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
+  if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=[]; sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
   if(b.dataset.tip){ if(busy) return; const id=b.dataset.tip; sfx.tap(); if(S.phase==='play'&&S.teed) return toast(CREW[id].name,CREW[id].text,'',2400); return caddieSheet(id) }
-  if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; const u=+b.dataset.u, on=!S.sel.includes(u); S.sel=on?[...S.sel,u]:S.sel.filter(x=>x!==u); peeked=on&&(CARDS[S.hand.find(c=>c.u===u).id].text)?u:null; on?sfx.lift():sfx.drop(); update(); return }
+  if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; const u=+b.dataset.u, us=tapped(u); if(!us){ peeked=u; update(); sfx.buzzy(); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); return } const on=us.includes(u); S.sel=us; peeked=on&&!tossing&&CARDS[cardBy(u).id].text?u:null; on?sfx.lift():sfx.drop(); update(); return }
   const f=DO[b.dataset.do]; if(f&&!(busy&&b.dataset.do!=='shut')){ if(!['shut','toggle','level','tell','read','choosecard','node','peek'].includes(b.dataset.do)) sfx.tap(); f(b) }
 });
 $('view').addEventListener('pointerdown',()=>{ if(busy&&!D.fast){ stage.speed=3.2; const t=setInterval(()=>{if(!busy){stage.speed=D.fast?1.9:1;clearInterval(t)}},80) } });
-addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) hit(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
+addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) $('hit').click(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
 for(const ev of ['pagehide','visibilitychange']) addEventListener(ev,save,true);
 setInterval(()=>{ if(!S&&$('sheet').hidden) render() },60000);
 Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render() }).catch(e=>console.warn('online',e));
