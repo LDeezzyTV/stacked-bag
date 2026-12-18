@@ -1,0 +1,89 @@
+-- Stacked Bag: accounts, saved progress and leaderboards.
+
+-- The public side of an account. Emails and passwords stay in Supabase's own auth tables.
+create table public.profiles (
+  id         uuid primary key references auth.users (id) on delete cascade,
+  name       text not null check (name ~ '^[A-Za-z0-9][A-Za-z0-9 _.-]{1,14}[A-Za-z0-9]$'),
+  face       text not null default 'bob' check (face ~ '^[a-z]{2,12}$'),
+  created_at timestamptz not null default now()
+);
+create unique index profiles_name on public.profiles (lower(name));
+
+-- Everything a player would lose by switching phones. Only they can see it.
+create table public.saves (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  data       jsonb not null check (octet_length(data::text) < 400000),
+  updated_at timestamptz not null default now()
+);
+
+-- One daily per player per day. Only the score function can add rows.
+create table public.scores (
+  day        date not null,
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  points     integer not null,
+  to_par     integer not null,
+  grid       text not null,
+  created_at timestamptz not null default now(),
+  primary key (day, user_id)
+);
+create index scores_board on public.scores (day, points desc, created_at);
+create index scores_player on public.scores (user_id);
+
+-- Finished Tours. Only the score function can add rows.
+create table public.tours (
+  user_id    uuid not null references public.profiles (id) on delete cascade,
+  seed       text not null check (char_length(seed) <= 60),
+  points     integer not null,
+  holes      integer not null,
+  courses    integer not null,
+  crew       text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  primary key (user_id, seed)
+);
+create index tours_board on public.tours (points desc);
+
+alter table public.profiles enable row level security;
+alter table public.saves    enable row level security;
+alter table public.scores   enable row level security;
+alter table public.tours    enable row level security;
+
+-- Start from nothing, then hand out only what each kind of visitor needs.
+revoke all on public.profiles, public.saves, public.scores, public.tours from anon, authenticated;
+grant select on public.profiles, public.scores, public.tours to anon, authenticated;
+grant insert (id, name, face), update (name, face) on public.profiles to authenticated;
+grant select, insert (user_id, data, updated_at), update (data, updated_at, user_id) on public.saves to authenticated;
+grant all on public.profiles, public.saves, public.scores, public.tours to service_role;
+
+create policy "anyone can see player names" on public.profiles for select to anon, authenticated using (true);
+create policy "players create their own profile" on public.profiles for insert to authenticated with check ((select auth.uid()) = id);
+create policy "players edit their own profile" on public.profiles for update to authenticated using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
+create policy "players read their own save" on public.saves for select to authenticated using ((select auth.uid()) = user_id);
+create policy "players create their own save" on public.saves for insert to authenticated with check ((select auth.uid()) = user_id);
+create policy "players update their own save" on public.saves for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create policy "anyone can see daily scores" on public.scores for select to anon, authenticated using (true);
+create policy "anyone can see Tour scores" on public.tours for select to anon, authenticated using (true);
+
+-- Leaderboards: the top 50, plus your own row wherever it is.
+create function public.daily_board(p_day date)
+returns table (place bigint, name text, face text, points integer, to_par integer, me boolean)
+language sql stable security invoker set search_path = '' as $$
+  with r as (select rank() over (order by s.points desc) as place, p.name, p.face, s.points, s.to_par, s.user_id = (select auth.uid()) as me, s.created_at
+             from public.scores s join public.profiles p on p.id = s.user_id where s.day = p_day)
+  select r.place, r.name, r.face, r.points, r.to_par, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.created_at limit 60
+$$;
+create function public.all_time_board()
+returns table (place bigint, name text, face text, points bigint, played bigint, me boolean)
+language sql stable security invoker set search_path = '' as $$
+  with t as (select s.user_id, sum(s.points) as points, count(*) as played from public.scores s group by s.user_id),
+       r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.played, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
+  select r.place, r.name, r.face, r.points, r.played, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.name limit 60
+$$;
+create function public.tour_board()
+returns table (place bigint, name text, face text, points integer, holes integer, courses integer, me boolean)
+language sql stable security invoker set search_path = '' as $$
+  with t as (select distinct on (x.user_id) x.user_id, x.points, x.holes, x.courses from public.tours x order by x.user_id, x.points desc),
+       r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.holes, t.courses, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
+  select r.place, r.name, r.face, r.points, r.holes, r.courses, coalesce(r.me, false) from r where r.place <= 50 or r.me order by r.place, r.name limit 60
+$$;
+revoke execute on function public.daily_board(date), public.all_time_board(), public.tour_board() from public;
+grant execute on function public.daily_board(date), public.all_time_board(), public.tour_board() to anon, authenticated;
