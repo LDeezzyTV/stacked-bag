@@ -50,6 +50,8 @@ function cloud(now){ if(!Net.me||D.owner!==Net.me.id) return; clearTimeout(cloud
 async function sync(){ const id=Net.me.id, theirs=await Net.pull(), other=D.owner&&D.owner!==id, mine=other?{...D,...blank()}:D; const m=Net.merge(mine,theirs,D.owner===id); if(D.all==null&&veteran(theirs)) D.all=true; if(D.all===false) m.rk=D.rk; for(const k of SAVED) D[k]=m[k]??D[k]; D.daily=fits(D.daily); D.tour=fits(D.tour); D.owner=id; keep(); cloud(true); await post().catch(()=>{}) }
 // Send any finished round that isn't on the board yet
 async function post(){ if(!Net.me?.name) return; let err; for(const k of ['daily','tour']){ const G=D[k]; if(!fits(G)||G.phase!=='over'||G.sent||G.helped||!G.moves||(k==='tour'&&!G.done)) continue; try{ await (k==='daily'?Net.postDaily(G):Net.postTour(G)); G.sent=true }catch(e){ if(e.code===400) G.sent='no'; err=e } } keep(); cloud(); if(err) throw err }
+// A score sent to a group chat comes back as a challenge for that day's daily
+const rival=n=>D.vs?.n===n?D.vs:null, tag=t=>String(t||'').replace(/[^\w '-]/g,'').trim().slice(0,16);
 const streak=()=>D.lastDone===today()||D.lastDone===dayBefore(today())?D.streak:0;
 sound.on=D.sound;
 
@@ -124,7 +126,7 @@ function home(){
   heading('Stacked Bag','Golf, but you play it with cards');
   const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
   menuScene();
-  put('home',`<div class="stack"><button class="who hot" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
+  put('home',`<div class="stack"><button class="who hot" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:rival(P.n)?`<b class="beat">${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.</b>`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
     ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     ${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
@@ -354,7 +356,7 @@ function ended(){
   put('',`<h2 class="big">${S.quit?'Called it a day':'Out of balls'}</h2><p>${!S.quit&&S.result?`You needed ${num(S.cut)} on a ${BOSSES[H.boss]?BOSSES[H.boss].name.replace('The ','')+' ':''}${WEATHER[H.weather].name.toLowerCase()} hole and got ${num(S.result.total)}. `:''}You played ${many(S.done,'hole')} and cleared ${many(S.act,'course')}.</p>
     <div class="total"><strong>${num(S.points)} points</strong></div><p class="dim mid">${S.points>=D.bestTour?'Your best Tour yet.':`Your best is ${num(D.bestTour)}.`}</p>
     ${S.crew.length?`<div class="crewrow">${S.crew.map(face).join('')}</div>`:''}${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="newtour">New Tour</button></div>${S.quit?'':again()}`);
+    <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="newtour">New Tour</button></div>${S.quit?'':again()}`);
   if(live()) standing();
 }
 const perHole=G=>G.holes.map(h=>[h.home?h.strokes:0,h.points]);
@@ -400,20 +402,23 @@ function rookieCard(){
 function rookieHome(){
   heading('Stacked Bag','Golf, but you play it with cards'); const k=Math.min(Rook.ROUNDS,D.rk+1), N=Rook.ROUND[k], on=fits(D.rook), mid=on?.rookie===k&&on.phase!=='over'&&(on.n||on.strokes), P=R.dailyPlan(today()); menuScene();
   put('home',`<div class="stack"><button class="who hot" data-do="rookie">${face(D.pal||'bob')}<span><b>Round ${k}: ${N.name}</b><span>${mid?`You are on hole ${on.n+1} of ${Rook.HOLES}. Keep going.`:N.text}</span></span></button>
-    <button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${THEMES[P.theme].name}</b><span>The full game. Same five holes for everyone.</span></span></button>
+    <button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${THEMES[P.theme].name}</b><span>${rival(P.n)?`${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.`:'The full game. Same five holes for everyone.'}</span></span></button>
     ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     <p class="dim mid" style="margin:12px 0 4px">Finish a round to unlock the next one</p>${ladder(D.rk)}<div class="row even" style="margin-top:12px"><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
 }
 // The daily and the Tour have everything switched on, so say so first. Nobody is locked out
 function gate(k){ const n=Math.min(Rook.ROUNDS,D.rk+1); sheet(`<h2>This one has everything on</h2><p>Caddies, trick shots, weather and the prize wheel, all at once. Round ${n} only takes a minute or two and makes it a lot easier to follow.</p><div class="stack" style="margin-top:14px"><button class="go" data-do="rookie">Round ${n}: ${Rook.ROUND[n].name}</button><button class="alt" data-do="${k}" data-sure="1">Play ${k==='daily'?'the daily':'the Tour'} anyway</button></div>`) }
 function dailyCard(){
-  const t=R.toPar(S), n=S.plan.n, h=house(S.key), won=S.points>=h; heading('Daily #'+n,THEMES[S.plan.theme].name);
-  put('',`<h2 class="big">${R.rankOf(S.points,h)}</h2><p>${overUnder(t)}.${D.streak>1&&D.lastDone===S.key?` That's ${D.streak} days in a row.`:S.points>=D.bestPoints?' Your best daily yet.':` Your best is ${num(D.bestPoints)}.`}</p>
-    <div class="duel"><div class="${won?'win':''}"><span>You</span><i style="width:${Math.max(3,S.points/Math.max(S.points,h)*100)}%"></i><b>${num(S.points)}</b></div><div class="${won?'':'win'}"><span>House pro</span><i style="width:${Math.max(3,h/Math.max(S.points,h)*100)}%"></i><b>${num(h)}</b></div></div>
+  const t=R.toPar(S), n=S.plan.n, h=house(S.key), v=rival(n); heading('Daily #'+n,THEMES[S.plan.theme].name);
+  put('',`<h2 class="big">${R.rankOf(S.points,h)}</h2><p>${overUnder(t)}.${v?S.points>=v.p?` You beat ${esc(v.name)}!`:` ${esc(v.name)} wins this one.`:''}${D.streak>1&&D.lastDone===S.key?` That's ${D.streak} days in a row.`:S.points>=D.bestPoints?' Your best daily yet.':` Your best is ${num(D.bestPoints)}.`}</p>
+    ${duel([['You',S.points],...(v?[[v.name,v.p]]:[]),['House pro',h]])}
     <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>`);
+    <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>`);
+  if(v&&S.points>=v.p&&!S.cheered){ S.cheered=1; sfx.win(); confetti(panel,26) }
   if(live()) standing();
 }
+// Bars for you, a friend who challenged you and the house pro. The top score is lit up
+const duel=a=>{ const top=Math.max(...a.map(x=>x[1]),1); return `<div class="duel${a.length>2?' trio':''}">${a.map(([w,p])=>`<div class="${p===top?'win':''}"><span>${esc(w)}</span><i style="width:${Math.max(3,p/top*100)}%"></i><b>${num(p)}</b></div>`).join('')}</div>` };
 async function standing(){
   const el=$('standing'), daily=S.mode==='daily'; if(!el) return; if(S.helped){ el.innerHTML='<p class="dim">Runs with an ad bonus stay off the leaderboard.</p>'; return fit() }
   if(!Net.me?.name){ el.innerHTML=`<div class="join"><span><b>Save your score</b>Get on the leaderboard and keep your streak on any phone.</span><button class="alt" data-do="account">${Net.me?'Pick a name':'Sign up'}</button></div>`; return fit() }
@@ -426,7 +431,8 @@ const SQUARE=['⬜','🟩','🟦','🟪','🟧','💎'];
 function shareText(){
   const url='\n'+Net.address(), b=bestShot(), brag=b&&b.tier>=2?`\nBest shot: ${TIERS[b.tier].name}${b.tricks.length?` (${b.tricks.map(t=>TRICKS[t].name).join(', ')})`:''}`:'';
   if(S.mode!=='daily') return `Stacked Bag, The Tour\n${num(S.points)} points, ${many(S.done,'hole')}, ${many(S.act,'course')} cleared\nCrew: ${S.crew.map(id=>CREW[id].name).join(', ')}${brag}${url}`;
-  return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+url;
+  const v=rival(S.plan.n), st=streak(), me=tag(Net.me?.name), dare=v?S.points>=v.p?`\nBeat ${v.name}'s ${num(v.p)} 😤`:`\nLost to ${v.name} by ${num(v.p-S.points)}`:'';
+  return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})${st>1?`  🔥${st}`:''}\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+dare+`\nThink you can beat me?${url}?vs=${S.plan.n}.${S.points}${me?'.'+encodeURIComponent(me):''}`;
 }
 
 /* ---------- Dice: 4 or higher is good. The roll is already decided by the round, this shows it ---------- */
@@ -720,7 +726,7 @@ const DO={
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;if(k==='all'){if(!D.all&&D.rk>=Rook.ROUNDS){D.rk=0;D.rook=null}if(!S)render()}sfx.tap();save()},
   level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;D.res=1;before=0;stuck=false;if(D.level==='auto')D.auto=touch?1:2;calmFor=1.5;stage.setRes(1);stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   sharewin:b=>DO.share(b,partyText()),
-  async share(b,t=shareText()){try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
+  async share(b,t=shareText()){if(navigator.share&&touch)try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
 function leave(){ if(Party.code) goHome(); Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
@@ -746,6 +752,7 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 // Brand new? No menu, straight onto the first tee. A party link goes to the party instead
+(()=>{ const q=new URLSearchParams(location.search), v=q.get('vs'); if(!v) return; const [n,p,w]=v.split('.'); if(+n>0&&+p>=0){ D.vs={n:+n,p:+p,name:tag(decodeURIComponent(w||''))||'Your friend'}; keep(); setTimeout(()=>toast(`${D.vs.name} challenged you`,`${num(+p)} points on Daily #${n}. Beat it.`,'',3200),1200) } q.delete('vs'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
 const fresh=()=>!D.all&&!D.rk&&!/[?&](party|pass)=/.test(location.search);
 const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&fresh()){ const o=fits(D.rook); S=o?.rookie===1&&o.phase!=='over'?o:Rook.start(1) } render() };
 hot?.ready?hot.ready(boot):boot(hot?.data);
