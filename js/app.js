@@ -1,12 +1,11 @@
 // Screens, buttons and the flow of the game. Rules are in rules.js, the 3D world is in scene.js.
 import * as R from './rules.js';
-import {Stage} from './scene.js';
-import {portraits} from './figure.js';
 import {sfx,sound} from './sound.js';
 import {art,icon,picture} from './art.js';
+import {FACES} from './faces.js';
 import * as Net from './online.js';
 const {SITE,live}=Net;
-const {CARDS,CREW,WEATHER,WORLDS,BOSSES,NODES,EVENTS,TOUR,DAILY,TIERS,TRICKS,THEMES}=R;
+const {CARDS,CREW,WEATHER,WORLDS,BOSSES,NODES,EVENTS,TOUR,DAILY,TIERS,TRICKS,THEMES,MISHAPS}=R;
 
 const $=id=>document.getElementById(id), panel=$('panel'), rnd=n=>Math.floor(Math.random()*n), wait=ms=>new Promise(r=>setTimeout(r,ms));
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches, esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -17,13 +16,14 @@ const mult=x=>x>=1000?num(x):String(+x.toFixed(x>=100?0:x>=10?1:2));
 const overUnder=d=>d===0?'Even par':Math.abs(d)+(d<0?' under':' over');
 const keyOf=t=>t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
 const today=()=>keyOf(new Date()), dayBefore=k=>{const [y,m,d]=k.split('-').map(Number);return keyOf(new Date(y,m-1,d-1))};
-const nameOf=(H,t)=>t==='water'?(H.world==='volcano'?'lava':H.world==='moon'?'goo':H.weather==='snow'?'ice':'water'):t;
+const nameOf=(H,t)=>t==='water'?(H.world==='volcano'?'lava':H.world==='moon'?'goo':H.weather==='snow'?'ice':'water'):t==='trees'?({desert:'cactus',moon:'crystals',volcano:'burnt trees'}[H.world]||'trees'):t;
+const far=v=>v>20?Math.round(v/5)*5:v, sideways=v=>v?Math.abs(v)+(v<0?' left':' right'):'straight';
 const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
 
 /* ---------- What this browser remembers ---------- */
 const blank=()=>({daily:null,tour:null,lastDone:null,streak:0,played:0,bestDaily:null,bestPoints:0,bestHoles:0,bestTour:0,history:[],tricks:{},tiers:{},best:null});
 const SAVED=[...Object.keys(blank()),'seen'];
-let D={...blank(),owner:null,sound:true,fast:false,level:'auto',auto:2,seen:false};
+let D={...blank(),owner:null,sound:true,fast:false,level:'auto',auto:matchMedia('(pointer:coarse)').matches?1:2,seen:false};
 try{
   const now=localStorage.getItem('stackedbag.v4'), old=JSON.parse(localStorage.getItem('stackedbag.v3')||'null');
   if(now) Object.assign(D,JSON.parse(now)); else if(old) for(const k of ['lastDone','streak','played','owner','sound','fast']) D[k]=old[k]??D[k]; // scores were on another scale before
@@ -42,20 +42,26 @@ async function post(){ if(!Net.me?.name) return; let err; for(const k of ['daily
 const streak=()=>D.lastDone===today()||D.lastDone===dayBefore(today())?D.streak:0;
 sound.on=D.sound;
 
-/* ---------- The 3D stage, or a stand-in when the device can't do 3D ---------- */
-let stage, pics={}; const level=()=>D.level==='auto'?D.auto:+D.level;
-try{ stage=new Stage($('view'),{calm,level:level()}); stage.speed=D.fast?1.9:1; stage.onBolt=sfx.thunder; pics=portraits() }
-catch(e){ console.warn(e); $('view').hidden=true; stage=new Proxy({},{get:(t,k)=>k in t?t[k]:k==='spot'?()=>({x:0,y:0}):async()=>{}}) }
-const face=id=>`<span class="face">${pics[id]?`<img src="${pics[id]}" alt="">`:CREW[id].name[0]}</span>`;
-let last=0, slow=0, frames=0;
+/* ---------- The 3D stage. Until it has loaded, or if the device can't do 3D, a stand-in takes every call ---------- */
+const blankStage=()=>new Proxy({},{get:(t,k)=>k in t?t[k]:k==='spot'?()=>({x:0,y:0}):async()=>{}});
+let stage=blankStage(); const level=()=>D.level==='auto'?D.auto:+D.level, canvas=$('view'), breathe=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r)));
+async function load3D(){
+  try{
+    await breathe(); const {Stage}=await import('./scene.js'); await breathe();
+    const st=new Stage(canvas,{calm,level:level()}); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; await breathe();
+    const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
+    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); frames=0; if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready');
+  }catch(e){ console.warn(e); canvas.hidden=true; document.body.classList.add('ready','flat') }
+}
+const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
+let last=0, slow=0, frames=0, roomy=false;   // roomy = this device could handle nicer graphics
 function loop(now){
   requestAnimationFrame(loop); const dt=Math.min(.1,(now-last)/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
   // On Auto, drop the graphics a notch when a device can't keep up
-  if(D.level==='auto'&&D.auto>0&&++frames>25&&!document.hidden){ slow=slow*.97+dt*.03; if(slow>.034){ D.auto--; slow=0; frames=0; stage.setLevel(D.auto); keep() } }
+  if(D.level==='auto'&&!document.hidden&&++frames>25){ slow=slow*.97+dt*.03; if(D.auto>0&&slow>.034){ D.auto--; D.capped=true; slow=0; frames=0; stage.setLevel(D.auto); keep() } else if(frames>300&&slow<.0145&&D.auto<2&&!D.capped) roomy=true }
 }
-if(!window.__still) requestAnimationFrame(loop);
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k!==shown){ shown=k; frames=0; stage.setHole(H); sfx.weather(H.weather) } }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; frames=0; if(jump){ canvas.classList.add('swap'); if(roomy){ roomy=false; D.auto++; stage.setLevel(D.auto); keep() } } stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
 const fit=()=>{ const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96)) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
@@ -65,7 +71,7 @@ const glyph=t=>esc(t).replace(/◉/g,ORB).replace(/⚡/g,BOLT), spoken=t=>t.repl
 const fold=(c,S0=S,o={})=>{
   const d=CARDS[c.id], on=S0?.phase==='play', t=c.id==='finder'&&!on?'≤'+(c.up?220:160):R.tagOf(on?S0:{...(S0||{}),crew:S0?.crew||[],phase:''},c), cost=R.costOf(c), was=d.cost||0;
   return `<${o.tag||'span'} class="card ${d.yards?'':d.use?'swing use':d.dead?'dead':'swing'} r${d.rare} ${o.cls||''}" ${o.attr||''} aria-label="${d.name}${c.up?' tuned up':''}, ${spoken(t)}${cost?`, costs ${cost} Focus`:''}">${cost||was?`<em class="cost1 ${cost<was?'cheap':''}">${cost}</em>`:''}<span class="n s${t.length<=4?1:t.length<=7?2:3} ${on&&R.changed(S0,c)?'lit':''}">${glyph(t)}</span>${art(d.art)}<small class="${/\S{8}/.test(d.name)?'long':''}">${d.name}</small>${c.up?'<span class="up">+</span>':''}</${o.tag||'span'}>` };
-const about=(c,S0=S)=>{ const d=CARDS[c.id], k=id=>R.count(S0,id), t=c.id==='slice'&&(k('bob')||k('lou'))?`${k('bob')?`Adds ${40*k('bob')}`:'Takes off 20'} yards and scores +${.5+.5*k('lou')} multi.`:c.id==='smash'&&k('barb')?`Adds 60 yards and scores +${.25*k('barb')} multi.`:d.text; return (t||`A ${d.yards} yard club.`)+(c.g?` Grown by ${c.g} so far.`:'')+(c.up?' Tuned: '+R.upText(c.id).replace(/^./,x=>x.toLowerCase()):'') };
+const about=(c,S0=S)=>{ const d=CARDS[c.id], k=id=>R.count(S0,id), t=c.id==='slice'&&(k('bob')||k('lou'))?`${k('bob')?'Flies straight and loses no yards.':'Takes off 20 yards and bends 10 right.'} Scores +${+(.5+.5*k('lou')+.5*k('bob')*(S0.slices||0)).toFixed(1)} multi${k('bob')?', and the next one scores more':''}.`:c.id==='smash'&&k('barb')?`Adds 60 yards and scores +${.5*k('barb')} multi.`:d.text; return (t||`A ${d.yards} yard club.`)+(c.g?` Right now that is +${+(.2*c.g).toFixed(1)}.`:'')+(c.up?' Tuned: '+R.upText(c.id).replace(/^./,x=>x.toLowerCase()):'') };
 const who=(id,o='',right='')=>`<button class="who" data-who="${id}" ${o}>${face(id)}<span><b>${CREW[id].name}</b><span>${CREW[id].text}</span></span>${right}</button>`;
 const meet=id=>`<div class="who plain">${face(id)}<span><b>${CREW[id].name}</b><span>${CREW[id].text}</span></span></div>`;
 const tile=(ic,b,t)=>`<div class="deal thin"><span class="round">${icon(ic)}</span><span><b>${b}</b><span>${t}</span></span></div>`;
@@ -78,6 +84,8 @@ let toastT; function toast(big,small='',cls='',ms=1500){ const t=$('toast'); t.c
 const untilNext=()=>{ const n=new Date(), m=Math.ceil((new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n)/6e4); return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m' };
 const put=(cls,html)=>{ panel.className=cls; panel.innerHTML=html; panel.scrollTop=0; $('top').className=cls==='home'?'home':''; fit() };
 const houses={}, house=k=>houses[k]??=R.houseScore(k);
+// Working out the house pro's round takes a moment, so it happens off to the side
+const houseLater=k=>houses[k]!=null?Promise.resolve(houses[k]):new Promise(ok=>{ try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{houses[k]=e.data;w.terminate();ok(e.data)}; w.onerror=()=>setTimeout(()=>ok(house(k)),400); w.postMessage(k) }catch(e){ setTimeout(()=>ok(house(k)),400) } });
 
 /* ---------- Drawing the right screen ---------- */
 function render(){
@@ -93,11 +101,11 @@ function home(){
   heading('Stacked Bag','Golf, but you play it with cards');
   const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
   const H=R.newDaily(k).hole; setScene(H); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim();
-  put('home',`<div class="stack"><button class="who hot" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of 3 with ${num(d.points)} points.`:`Three hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
+  put('home',`<div class="stack"><button class="who hot" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button></div>
     ${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
     <div class="row four"><button class="alt" data-do="board">Scores</button><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
-  if($('house')) setTimeout(()=>{ if($('house')) $('house').textContent=num(house(k)) },60);
+  houseLater(k).then(v=>{ if($('house')) $('house').textContent=num(v) });
 }
 
 // The card you read before each hole. The daily clock has not started yet.
@@ -106,20 +114,22 @@ function intro(){
   const fresh=shown!==JSON.stringify(H); setScene(H); stage.tee(S.pos,{cut:fresh}); stage.hideAim(); stage.overCam();
   if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p class="dim">Today's bag is built around these two.</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it</button></div>`);
   const boss=S.node?.type==='boss', tough=S.node?.type==='elite';
-  put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of 3`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
+  put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${DAILY.holes}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
     <div class="stack">${S.cut?`<div class="cut"><span>Beat</span><b>${num(S.cut)}</b><span>points or you lose ${boss?'2 balls':'a ball'}. Score under half that and you lose ${boss?4:2}.</span></div>`:''}
-    ${tile(H.weather,W.name,W.text)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
-    ${!D.seen?`<ul class="first"><li>Pick one club, then add yellow cards. <b>They play in the order you tap them.</b></li><li>Cards with a blue number cost Focus. You get 3 every shot.</li><li>A plain shot is safe but scores small. Combos build the multi.</li>${daily?`<li>You have ${DAILY.clock} seconds, then stop the needle in the middle.</li>`:''}</ul>`:''}
+    ${tile(H.weather,W.name,W.text)}${sides(H)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
+    ${!D.seen?`<ul class="first"><li>Pick one club, then add yellow cards. <b>They play in the order you tap them.</b></li><li>Cards with a blue number cost Focus. You get 3 every shot.</li><li>A plain shot is safe but scores small. Combos build the multi.</li><li>Then stop the needle twice: once for distance, once for left and right.</li></ul>`:''}
     <button class="go" data-do="teeoff">Tee off</button></div>`);
 }
-function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of 3`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
+const sides=H=>{ const [l,r]=H.edge.map(e=>e==='out'?'out of bounds':nameOf(H,e)); return tile('wind',l===r?`${l[0].toUpperCase()+l.slice(1)} on both sides`:`${l[0].toUpperCase()+l.slice(1)} left, ${r} right`,`${H.edge.some(e=>e!=='trees')?'Miss wide and it costs you a stroke.':`Miss wide and your next shot loses ${R.COST.trees}.`}${H.path?` There is a cart path down the ${H.path<0?'left':'right'}.`:''}`) };
+function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of ${DAILY.holes}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
 
 /* ---------- Playing a hole ---------- */
+const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let peeked=null;      // the card whose text is showing
 function playing(){
-  const H=S.hole; holeHead(); setScene(H); stage.tee(S.pos); const daily=S.mode==='daily', w=R.windNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
-  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',Math.abs(H.pin-S.pos)],['Wind',w?signed(w,' '):'Calm'],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
-    <svg id="strip" aria-hidden="true"></svg><div id="say" aria-live="polite"></div><div id="fuel"><span id="focus"></span><span id="score"></span></div>
+  const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
+  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],['Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'0':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
+    <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span id="focus"></span><span id="score"></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
     <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>`);
   if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; update(); if(daily) startClock();
@@ -127,6 +137,7 @@ function playing(){
 function update(){
   if(!$('say')) return; const p=R.plan(S,S.sel), H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
   for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':i+1 }
+  for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'' }
   const hit=$('hit'); hit.disabled=busy||!(p.ok||(use&&!broke)); hit.textContent=use?'Use it':'Hit it';
   $('swap').disabled=busy||!S.sel.length||!S.swaps||S.sel.some(u=>CARDS[S.hand.find(c=>c.u===u).id].dead); $('swap').textContent=`Swap (${S.swaps})`;
   const say=$('say');
@@ -135,8 +146,9 @@ function update(){
   else if(!p.ok) say.innerHTML=`<span>${p.why}</span>`;
   else{
     const math=p.parts.map(x=>{ const own=p.cards.some(c=>CARDS[c.id].name===x.n); return `<i class="${x.k==='club'?'club':x.k==='mul'?'mul':own?'add':''}">${x.k==='club'?x.v:x.k==='mul'?(x.v<1?'÷'+ +(1/x.v).toFixed(1):'×'+x.v):signed(x.v)}${own?'':' '+esc(x.n.toLowerCase())}</i>` }).join('');
-    const [t,c]=fog?['Somewhere out in the fog','']:p.zone==='hole'?['In the hole!','good']:p.zone==='green'?[`On the green, ${p.miss} out: ${many(p.putts,'putt')}`,'good']:p.wet?[p.zone==='water'?`In the ${nameOf(H,'water')}: `+(p.free?'Molly has you covered':'penalty stroke'):'Out of bounds: '+(p.free?'Molly has you covered':'penalty stroke'),'bad']:[`${p.skipAt!=null?'Skips to the':'Lands in the'} ${p.zone}, ${p.miss} left`,''];
-    say.innerHTML=`<span class="math ${p.parts.length>6?'lots':''}">${math}<b>= ${num(p.carry)}</b></span><strong class="${c}">${t}</strong>`;
+    const [t,c]=fog?['Somewhere out in the fog','']:p.zone==='hole'?['In the hole!','good']:p.zone==='green'?[`On the green, ${p.miss} out: ${many(p.putts,'putt')}`,'good']:p.wet?[p.zone==='water'?`In the ${nameOf(H,'water')}: `+(p.free?'Molly has you covered':'penalty stroke'):'Out of bounds: '+(p.free?'Molly has you covered':'penalty stroke'),'bad']:[`${p.kicked?(p.banked?'Kicks back to the':'Bounces off the path to the'):p.skipAt!=null?'Skips to the':'Lands in the'} ${nameOf(H,p.zone)}, ${far(p.miss)} left`,''];
+    const bend=p.curve?`<i class="aim">bends ${sideways(p.curve)}</i>`:'';
+    say.innerHTML=`<span class="math ${p.parts.length>6?'lots':''}">${math}<b>= ${num(p.carry)}</b>${bend}</span><strong class="${c}">${t}</strong>`;
   }
   // Focus, Charge and what this shot would do to the score
   const left=p.left??(use?S.focus-R.costOf(use):S.focus), total=Math.max(S.focus,left), charge=p.ok?p.charge:S.charge;
@@ -146,38 +158,51 @@ function update(){
   // Tier, trick shots and the last card you tapped float over the course
   const news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=peeked!=null&&S.hand.find(c=>c.u===peeked), pills=p.ok&&!fog&&!p.wet?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
   $('float').innerHTML=busy?'':(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'');
-  strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(S.pos,p,fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
+  strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
   [...$('crew').children].forEach((b,i)=>b.classList.toggle('on',!!p.ok&&p.by.includes(b.dataset.tip==='uma'?R.crewOf(S)[i]:b.dataset.tip)));
 }
-// The flat yardage bar: every number is how far it is from your ball
+// The hole from above, tee on the left. Up is left of you. Numbers are yards from your ball to whatever is on your line
 function strip(p,fog){
-  const el=$('strip'); if(!el) return; const H=S.hole, w=el.clientWidth||360, L=H.oob, X=y=>8+Math.min(L,Math.max(0,y))/L*(w-16), y0=22, hg=13, col={rough:'#2f8f4e',fair:'#86d24f',green:'#d3ff94',water:H.world==='volcano'?'#ff6a1a':H.world==='moon'?'#58e08a':'#3fa9f5',sand:'#ffe08a',crater:'#d98a6a'}, seg=(a,b,c)=>`<rect x="${X(a)}" y="${y0}" width="${Math.max(2,X(b)-X(a))}" height="${hg}" fill="${c}"/>`;
-  let h=`<rect x="8" y="${y0-2}" width="${w-16}" height="${hg+4}" rx="6" fill="#05190f"/>`+seg(0,H.rough,col.rough)+seg(H.rough,H.green[0],col.fair)+seg(H.green[0],H.green[1],col.green)+seg(H.green[1],L,col.rough)+H.haz.map(z=>seg(z.a,z.b,col[z.t])).join('');
-  const back=S.pos>H.pin, t=H.haz.filter(z=>back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${S.pos-z.b}–${S.pos-z.a}`:`${Math.max(0,z.a-S.pos)}–${z.b-S.pos}`,c:col[z.t]})); t.push({x:X(H.pin),s:String(Math.abs(H.pin-S.pos)),c:'#fff'});
+  const el=$('strip'); if(!el) return; const H=S.hole, w=el.clientWidth||360, hgt=62, L=H.oob, kx=(w-12)/(L+6), ky=hgt/112, X=y=>8+Math.max(-4,y)*kx, Y=s=>hgt/2+Math.max(-54,Math.min(54,s))*ky;
+  const C={rough:'#2c8a4b',fair:'#86d24f',green:'#d3ff94',trees:'#14512c',out:'#54302f',water:H.world==='volcano'?'#ff6a1a':H.world==='moon'?'#58e08a':'#3fa9f5',sand:'#ffe08a',crater:'#d98a6a'}, N={...C,trees:'#9fe0b0',out:'#ffb3a5'};
+  const oval=(h,c)=>`<ellipse cx="${X((h.a+h.b)/2)}" cy="${Y(h.c)}" rx="${Math.max(1.5,(h.b-h.a)/2*kx)}" ry="${h.w*ky}" fill="${c}"/>`;
+  let h=`<defs><clipPath id="cp"><rect x="2" y="0" width="${w-4}" height="${hgt}" rx="9"/></clipPath></defs><g clip-path="url(#cp)"><rect width="${w}" height="${hgt}" fill="${C.rough}"/><rect x="${X(H.rough)}" y="${Y(-20)}" width="${(H.green[0]-H.rough+4)*kx}" height="${40*ky}" rx="7" fill="${C.fair}"/>`;
+  H.edge.forEach((e,i)=>{ h+=`<rect y="${i?Y(40):0}" width="${w}" height="${Y(-40)}" fill="${C[e]}"/>`; if(e==='trees') for(let x=5;x<w;x+=9) h+=`<circle cx="${x+(x*7%4)}" cy="${i?hgt-3.500:3.500}" r="4.500" fill="#2f7d46"/>`; if(e==='out') h+=`<path d="M0 ${i?Y(40):Y(-40)}H${w}" stroke="#fff" stroke-width="1.500" stroke-dasharray="3 5"/>` });
+  if(H.path) h+=`<path d="M${X(40)} ${Y(H.path*29)}H${X(H.green[0]-25)}" stroke="#d8cfbf" stroke-width="4" stroke-linecap="round"/>`;
+  h+=oval({a:H.green[0],b:H.green[1],c:H.gs,w:H.gw},C.green)+H.haz.map(z=>oval(z,C[z.t])).join('')+'</g>';
+  const bx=X(S.pos), by=Y(S.side), fx=X(H.pin), fy=Y(H.ps);
+  if(p&&!fog){ const q=p.skipAt||p.kicked||p.to, tx=X(p.to[0]), ty=Y(p.to[1]), bad=p.wet?'#ff5a44':'#ffe27a'; h+=`<path d="M${bx} ${by}Q${(bx+X(q[0]))/2} ${(by+Y(q[1]))/2-(p.curve?p.curve*ky*.9:0)} ${X(q[0])} ${Y(q[1])}${q!==p.to?`L${tx} ${ty}`:''}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/><ellipse cx="${tx}" cy="${ty}" rx="${Math.max(4,10*kx)}" ry="${Math.max(4,Math.abs(R.sideMiss(2,p.carry))*ky)}" fill="${bad}33" stroke="${bad}" stroke-width="1.500"/><circle cx="${tx}" cy="${ty}" r="3" fill="${bad}" stroke="#10241b" stroke-width="1"/>` }
+  h+=`<path d="M${fx} ${fy}v-17" stroke="#fff" stroke-width="2"/><path d="M${fx} ${fy-17}l10 3.800-10 3.800Z" fill="#ff4f3d"/><circle cx="${bx}" cy="${by}" r="5.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
+  // Distances along your line
+  const back=S.pos>H.pin, on=z=>{ const t=((z.a+z.b)/2-S.pos)/(H.pin-S.pos||1), s=S.side+(H.ps-S.side)*Math.min(1.2,t)+S.aim*Math.min(1,t); return Math.abs(z.c-s)<z.w }, t=H.haz.filter(z=>(back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos)&&on(z)).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${far(S.pos-z.b)}–${far(S.pos-z.a)}`:`${Math.max(0,far(z.a-S.pos))}–${far(z.b-S.pos)}`,c:N[z.t]})); t.push({x:fx,s:String(R.toFlag(S)),c:'#fff'});
   t.sort((a,b)=>a.x-b.x).forEach(o=>o.w=o.s.length*7.7+9); for(let i=1;i<t.length;i++) t[i].x=Math.max(t[i].x,t[i-1].x+(t[i].w+t[i-1].w)/2); for(let i=t.length-1,m=w;i>=0;i--){t[i].x=Math.min(t[i].x,m-t[i].w/2);m=t[i].x-t[i].w/2}
-  if(t[0].x-t[0].w/2<0){ const keep=t.filter(o=>o.c==='#fff'||o.c===col.water); t.length=0; t.push(...keep.slice(-5)) }
-  h+=t.map(o=>`<text x="${Math.max(o.w/2,o.x)}" y="${y0+hg+17}" text-anchor="middle" fill="${o.c}">${o.s}</text>`).join('');
-  h+=`<path d="M${X(H.pin)} ${y0+hg}V2" stroke="#fff" stroke-width="2.200"/><path d="M${X(H.pin)} 2l12 4.500-12 4.500Z" fill="#ff4f3d"/><circle cx="${X(S.pos)}" cy="${y0+hg/2}" r="6.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
-  if(p&&!fog) h+=`<path d="M${X(p.to)} ${y0-1}l-7-11h14Z" fill="${p.wet?'#ff5a44':'#ffe27a'}" stroke="#10241b" stroke-width="1.500"/>`;
-  el.innerHTML=h;
+  if(t[0].x-t[0].w/2<0){ const keep=t.filter(o=>o.c==='#fff'||o.c===C.water); t.length=0; t.push(...keep.slice(-5)) }
+  el.innerHTML=h+t.map(o=>`<text x="${Math.max(o.w/2,o.x)}" y="${hgt+15}" text-anchor="middle" fill="${o.c}">${o.s}</text>`).join('');
 }
 
-/* ---------- The daily shot clock and swing meter ---------- */
+/* ---------- The daily shot clock ---------- */
 let clockT=0, lastTick=0;
 function startClock(){ S.left??=DAILY.clock; $('clock').hidden=false; clearInterval(clockT); lastTick=performance.now(); drawClock(); clockT=setInterval(tickClock,100) }
 function tickClock(){ const n=performance.now(), dt=Math.min(.5,(n-lastTick)/1000); lastTick=n; if(S?.mode!=='daily'||S.phase!=='play'||!S.teed){clearInterval(clockT);$('clock').hidden=true;return} if(busy||document.hidden||!$('sheet').hidden) return; const was=Math.ceil(S.left); S.left=Math.max(0,S.left-dt); const now=Math.ceil(S.left); if(now!==was){ if(now<=5&&now>0) sfx.tick(); if(now%5===0) save() } drawClock(); if(S.left<=0) timeUp() }
 function drawClock(){ $('secs').textContent=Math.ceil(S.left); $('ring').style.strokeDashoffset=100-S.left/DAILY.clock*100; $('clock').classList.toggle('low',S.left<=5) }
-function timeUp(){ let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],{off:-10,sec:0,late:true}) }
-// The fancier the shot, the faster the needle and the smaller the sweet spot
-function meter(us){
-  const p=R.plan(S,us), n=us.length-1, pure=Math.max(.026,(p.clean>=200?.038:p.clean<=80?.056:.046)-.0035*n), sec=S.left; busy=true; update();
-  $('fuel').hidden=true; $('hand').outerHTML=`<div id="meter" style="--p:${pure*100}%"><div id="bar"><div id="needle"></div></div><div class="ends"><span>Comes up short</span><span>Goes long</span></div></div>`; panel.querySelector('.row').innerHTML='<button class="go swingnow" id="swing" style="grid-column:1/-1">Swing!</button>';
-  return new Promise(done=>{ const t0=performance.now(), pass=Math.max(560,(p.clean>=200?800:930)-45*n); let x=0, over=false; const at=n=>{ const q=(n-t0)/pass, f=q%2; return [f<1?f:2-f,q] };
-    const end=n=>{ if(over) return; over=true; removeEventListener('keydown',key); const [v,q]=at(n); x=v; const d=x-.5, a=Math.abs(d), off=q>6?-20:a<=pure?0:(a<=.13?5:a<=.27?10:20)*(d<0?-1:1); if($('needle')) $('needle').style.left=x*100+'%'; done({off,sec}) };
-    const key=e=>{ if(e.code==='Space'||e.code==='Enter'){e.preventDefault();end(performance.now())} }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',()=>end(performance.now())); $('swing').addEventListener('click',()=>end(performance.now()));
-    const go=n=>{ if(over||!$('needle')) return; const [v,q]=at(n); $('needle').style.left=v*100+'%'; q>6?end(n):requestAnimationFrame(go) }; requestAnimationFrame(go) });
+function timeUp(){ let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],{aim:0,off:-10,dir:rnd(2)?1:-1,sec:0,late:true}) }
+/* ---------- The swing: stop the needle once for distance, once for direction ----------
+   The fancier the shot, the faster the needle and the smaller the sweet spot. Weather messes with it too. */
+async function meter(us){
+  const W=R.swingOf(S,us), aim=S.aim, sec=S.left??0, lane=(id,n,a,b)=>`<div class="lane" id="${id}"><b>${n}</b><div class="bar ${W.shake&&!calm?'quake':''}"><i class="zones"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`; busy=true; update();
+  $('fuel').hidden=$('line').hidden=true; $('hand').outerHTML=`<div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div>`; panel.querySelector('.row').innerHTML='<button class="go swingnow" id="swing" style="grid-column:1/-1">Swing!</button>'; fit();
+  const one=(el,mid)=>new Promise(done=>{
+    const needle=el.querySelector('.needle'), zones=el.querySelector('.zones'), t0=performance.now(); let over=false, x=0; el.classList.add('on');
+    const look=n=>{ const t=(n-t0)/1000, q=(n-t0)/W.pass, f=q%2, l=f<1?f:2-f, c=mid+(W.wander||0)*.075*Math.sin(t*2.3+mid*9); return [W.slide?.5-.5*Math.cos(l*Math.PI):l,q,c] };
+    const paint=n=>{ const [v,q,c]=look(n), t=(n-t0)/1000; needle.style.left=v*100+'%'; needle.style.opacity=W.blink&&t%.85>.62?0:1; if(W.wander||!zones.style.length) zones.style.cssText=`--c:${c*100}%;--p:${W.pure*100}%`; if(W.hide) zones.style.opacity=Math.max(.06,1-Math.max(0,t-.45)*1.6); return q };
+    const end=n=>{ if(over||n-t0<90) return; over=true; removeEventListener('keydown',key); $('swing')?.removeEventListener('pointerdown',tap); const [v,q,c]=look(n), d=v-c, a=Math.abs(d), lv=q>6?3:a<=W.pure?0:a<=W.pure+.085?1:a<=W.pure+.2?2:3; paint(n); needle.style.opacity=1; zones.style.opacity=1; el.classList.remove('on'); el.classList.add('done','l'+lv); lv?sfx.tap():sfx.lift(); done(lv*(d<0?-1:1)||0) };
+    const tap=e=>{e.preventDefault();end(performance.now())}, key=e=>{ if(e.code==='Space'||e.code==='Enter') tap(e) }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',tap);
+    const go=n=>{ if(over||!needle.isConnected) return; paint(Math.max(n,t0))>6?end(n):requestAnimationFrame(go) }; requestAnimationFrame(go) });
+  const a=await one($('m0'),.5); if($('swing')) $('swing').textContent='Again!'; const b=await one($('m1'),W.mid);
+  return {aim,off:Math.sign(a)*[0,5,10,20][Math.abs(a)]||0,dir:b,sec};
 }
-const FEEL={0:'Pure!',5:'A touch long',10:'Long',20:'Way long','-5':'A touch short','-10':'Short','-20':'Chunked it'};
+const LONG={0:'right on distance',5:'a touch long',10:'long',20:'way long','-5':'a touch short','-10':'short','-20':'way short'}, WIDE={0:'dead straight',1:'a touch right',2:'right',3:'way right','-1':'a touch left','-2':'left','-3':'way left'};
+function feel(m){ const bad=Math.max(R.levelOf(m.off),Math.abs(m.dir)), good=!m.off&&!m.dir; good?sfx.pure():bad===3?sfx.shank():sfx.tap(); toast(good?'Perfect!':bad===3?'Shanked it!':bad===2?'Ugly':!m.off||!m.dir?'Nice swing':'Not bad',good?'':`${LONG[m.off]}, ${WIDE[S.hole.weather==='eclipse'?-m.dir||0:m.dir]}`.replace(/^./,c=>c.toUpperCase()),good?'t1':'') }
 
 /* ---------- Taking a shot ---------- */
 // Play the cards out one at a time with the yards running up
@@ -193,44 +218,49 @@ async function hit(){
   if(busy) return; const p=R.plan(S,S.sel), us=[...S.sel];
   if(p.use){ if(R.useCard(S,us[0])){ sfx.pure(); if(p.use&&S.hole.weather&&shown!==JSON.stringify(S.hole)) toast(WEATHER[S.hole.weather].name,WEATHER[S.hole.weather].text); save(); playing() } return }
   if(!p.ok) return; sfx.tap(); busy=true; update(); clearInterval(clockT); await chain(p);
-  if(S.mode==='daily'){ const m=await meter(us); if(m.off===0) sfx.pure(); else if(Math.abs(m.off)>=20) sfx.shank(); toast(FEEL[m.off],m.off?signed(m.off)+' yards':''); await wait(calm?0:D.fast?160:330); return shoot(us,m) }
-  shoot(us,{});
+  const m=await meter(us); $('chain').hidden=true; feel(m); await wait(calm?0:D.fast?260:520); shoot(us,m);
 }
 // Shout about a good shot: how rare it was and which tricks it pulled off
 async function shout(p,fresh){
   if(p.wet||(p.tier<1&&!p.tricks.length)) return; const t=p.tier, hold=t>=4?2300:t>=3?1700:1150;
-  sfx.tier(t); stage.excite?.(Math.min(1,.15+t*.2)); if(t>=2) sfx.crowd(t/5); if(t>=3){ stage.hitFx=Math.min(1,t*.22); stage.burst(S.pos,'win',20+t*16) }
+  sfx.tier(t); stage.excite?.(Math.min(1,.15+t*.2)); if(t>=2) sfx.crowd(t/5); if(t>=3){ stage.hitFx=Math.min(1,t*.22); stage.burst(R.here(S),'win',20+t*16) }
   const got=[p.f?`+${num(p.f)} flair`:'',p.m?`${p.m>0?'+':'−'}${mult(Math.abs(p.m))} multi`:'',p.xm!==1?`×${mult(p.xm)}`:''].filter(Boolean).join(', ');
   toast(TIERS[t].name+(t>=3?'!':''),`${p.tricks.map(id=>`<em class="trick ${fresh.includes(id)?'fresh':''}">${fresh.includes(id)?'New: ':''}${TRICKS[id].name}</em>`).join('')}<i>${got}</i>`,'shout t'+t,hold); await wait(calm?0:(D.fast?.5:.72)*hold);
 }
 async function shoot(us,o){
-  busy=true; clearInterval(clockT); $('clock').hidden=true; const from=S.pos, H=S.hole, p=R.plan(S,us,o.off||0), power=Math.min(1,p.carry/280);
+  busy=true; clearInterval(clockT); $('clock').hidden=true; const from=R.here(S), H=S.hole, p=R.plan(S,us,o,true), power=Math.min(1,p.carry/280);
   stage.hideAim(); stage.setTrail?.(p.tier); panel.classList.add('away'); fit(); stage.hold(CARDS[p.cards.find(R.isClub).id].art);
   const cheer=p.by.filter(b=>S.crew.includes(b)); if(cheer.length) stage.cheer(cheer);
   setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(power); $('chain').hidden=true; sfx.hit(power); if(p.tier>=3) stage.hitFx=.7; stage.burst(from,'grass',8); let start=from, wow=p.tier>=4&&!D.fast;
-  if(p.laps){ const n=Math.min(p.laps,5); await stage.flyBall(from,H.oob+70,900); if(stage.ball) stage.ball.visible=false; for(let i=1;i<=n;i++){ toast(`Lap ${i===5&&p.laps>5?p.laps:i}`,'around the planet'); sfx.whoosh(); sfx.multi(i*2); await wait(calm?0:420/stage.speed) } if(stage.ball) stage.ball.visible=true; start=from-70 }
-  if(p.skipAt!=null){ await stage.flyBall(start,p.skipAt,p.carry%1000||p.carry); sfx.skip(); stage.burst(p.skipAt,'water',16); if(p.skipped>1){ const m=p.skipAt+(p.to-p.skipAt)/2; await stage.flyBall(p.skipAt,m,40,{skip:true}); sfx.skip(); stage.burst(m,'water',16); await stage.flyBall(m,p.to,40,{skip:true}) } else await stage.flyBall(p.skipAt,p.to,40,{skip:true}) } else await stage.flyBall(start,p.to,p.carry,{slow:wow});
+  if(p.laps){ const n=Math.min(p.laps,5); await stage.flyBall(from,[H.oob+70,from[1]],900); if(stage.ball) stage.ball.visible=false; for(let i=1;i<=n;i++){ toast(`Lap ${i===5&&p.laps>5?p.laps:i}`,'around the planet'); sfx.whoosh(); sfx.multi(i*2); await wait(calm?0:420/stage.speed) } if(stage.ball) stage.ball.visible=true; start=[from[0]-70,from[1]] }
+  // The ball can hit something, kick off the path or the trees, and skip on water before it settles
+  const legs=[]; if(p.hit) legs.push([p.hit,'oops']); if(p.kicked) legs.push([p.kicked,'kick']); if(p.skipAt){ legs.push([p.skipAt,'skip']); if(p.skipped>1) legs.push([p.skipAt.map((v,i)=>v+(p.to[i]-v)/2),'skip']) } legs.push([p.to,'']);
+  for(const [i,[at,why]] of legs.entries()){
+    const was=i?legs[i-1][1]:''; await stage.flyBall(start,at,i?(was==='skip'?40:70):p.laps?p.carry%500||p.carry:p.carry,{skip:was==='skip',slow:wow&&!why&&!i}); start=at;
+    if(why==='oops'){ const M=MISHAPS[p.oops]; sfx.bonk(); stage.shake=.35; stage.burst(at,'rock',10); toast(M.name,M.text,'oops',2000); await wait(calm?0:(D.fast?500:950)) }
+    if(why==='kick'){ sfx.bonk(); if(p.banked){ toast('Bank shot!','Off the side and back in play.'); stage.burst(at,'grass',16) } else toast('Cart path!','It kicks 40 yards on.'); await wait(calm?0:260) }
+    if(why==='skip'){ sfx.skip(); stage.burst(at,'water',16) } }
   if(p.zone==='water'){ sfx.splash(); stage.burst(p.to,'water',40); toast(H.world==='volcano'?'Sizzle!':H.world==='moon'?'Gooped!':'Splash!',p.free?'Molly finds it. No penalty.':'One penalty stroke, and no points for that shot.') }
   else if(p.zone==='out'){ sfx.shank(); toast('Out of bounds!',p.free?'Molly finds it. No penalty.':'One penalty stroke, and no points for that shot.') }
-  else if(p.zone==='sand'||p.zone==='crater'){ sfx.sand(); stage.burst(p.to,'sand',26) } else { sfx.land(); stage.burst(p.to,'grass',12) }
+  else if(p.zone==='sand'||p.zone==='crater'){ sfx.sand(); stage.burst(p.to,'sand',26) } else if(p.zone==='trees'){ sfx.trees(); stage.burst(p.to,'leaf',22) } else { sfx.land(); stage.burst(p.to,'grass',12) }
   if(p.wet){ if(stage.ball) stage.ball.visible=false; await wait(calm?0:900/stage.speed) }
-  if(p.zone==='green'||p.zone==='hole'){ stage.holeCam(); await wait(calm?0:420/stage.speed); let a=p.to; if(p.putts===2){ const m=H.pin+(a>H.pin?3:-3); sfx.putt(); await stage.roll(a,m,650); await wait(calm?0:260/stage.speed); a=m } if(Math.abs(a-H.pin)>.1){ if(p.putts) sfx.putt(); await stage.roll(a,H.pin,520) } sfx.cup(); if(stage.ball) stage.ball.visible=false }
+  if(p.zone==='green'||p.zone==='hole'){ stage.holeCam(); await wait(calm?0:420/stage.speed); let a=p.to; const cup=[H.pin,H.ps]; if(p.putts===2){ const k=3/Math.max(3,p.miss), m=cup.map((v,i)=>v+(a[i]-v)*k); sfx.putt(); await stage.roll(a,m,650); await wait(calm?0:260/stage.speed); a=m } if(p.miss>0){ if(p.putts) sfx.putt(); await stage.roll(a,cup,520) } sfx.cup(); if(stage.ball) stage.ball.visible=false }
   const r=R.play(S,us,o), fresh=r.wet?[]:r.tricks.filter(t=>!D.tricks[t]); S.left=DAILY.clock; if(!r.wet){ for(const t of r.tricks) D.tricks[t]=(D.tricks[t]||0)+1; D.tiers[r.tier]=(D.tiers[r.tier]||0)+1 }
   if(S.phase==='play'||!S.gaveUp) await shout(r,fresh); if(r.broke){ toast('Crack!','Your Glass driver shattered.'); sfx.shank(); await wait(calm?0:900) }
   if(S.phase==='play'){
-    const left=Math.abs(S.hole.pin-S.pos), lie=R.zoneAt(S.hole,S.pos), cost=R.COST[lie]*(S.hole.boss==='thick'?2:1), next=R.has(S,'sandy')?'Sandy gets you out clean.':`Your next shot loses ${cost}.`;
-    S.msg=r.wet?[r.zone==='water'?`In the ${nameOf(H,'water')}`:'Out of bounds',r.free?'No penalty. Hit again from the same spot.':'Hit again from the same spot.']:{fairway:['Fairway',left+' yards left.'],rough:['In the rough',left+' left. '+next],sand:['In the sand',left+' left. '+next],crater:['In a crater',left+' left. '+next]}[lie]||['Back on the tee',''];
+    const left=R.toFlag(S), lie=R.zoneAt(S.hole,...R.here(S)), cost=R.COST[lie]*(S.hole.boss==='thick'?2:1), pal=R.easyLie(S,lie), next=pal?`${CREW[pal].name} gets you out clean.`:`Your next shot loses ${cost}.`;
+    S.msg=r.wet?[r.zone==='water'?`In the ${nameOf(H,'water')}`:'Out of bounds',r.free?'No penalty. Hit again from the same spot.':'Hit again from the same spot.']:{fairway:['Fairway',left+' yards left.'],rough:['In the rough',left+' left. '+next],sand:['In the sand',left+' left. '+next], trees:[`In the ${nameOf(H,'trees')}`,left+' left. '+next],crater:['In a crater',left+' left. '+next]}[lie]||['Back on the tee',''];
     if(r.event?.t==='quake'){ toast('Earthquake!',`The flag moved ${Math.abs(r.event.step)} yards ${r.event.step<0?'closer to the tee':'further out'}.`); sfx.rumble(); const go=stage.rumble(); setScene(S.hole); await go; S.msg[1]=`The flag moved. ${left} left.${cost&&!r.wet?' '+next:''}` }
-    if(r.event?.t==='meteor'){ sfx.meteor(); const spot=r.event.at??r.event.splash??Math.min(S.hole.oob-5,S.pos+30+rnd(60)); await stage.meteorHit(spot,{splash:r.event.splash!=null,onHit:()=>{sfx.boom();setScene(S.hole);stage.ball&&(stage.ball.visible=true)}}); if(r.event.at) S.msg[1]+=' New crater ahead.' }
+    if(r.event?.t==='meteor'){ sfx.meteor(); const spot=r.event.at??r.event.splash??[Math.min(S.hole.oob-5,S.pos+30+rnd(60)),rnd(60)-30]; await stage.meteorHit(spot,{splash:r.event.splash!=null,onHit:()=>{sfx.boom();setScene(S.hole);stage.ball&&(stage.ball.visible=true)}}); if(r.event.at) S.msg[1]+=' New crater ahead.' } if(r.oops&&MISHAPS[r.oops].focus) S.msg[1]+=' 1 less Focus this shot.'
   } else { if(S.mode==='tour'){ D.bestHoles=Math.max(D.bestHoles,S.done); D.bestTour=Math.max(D.bestTour,S.points) } if(S.result.total>(D.best?.points||0)) D.best={points:S.result.total,world:S.hole.world,mode:S.mode} }
-  if(S.phase!=='play'&&!S.gaveUp){ const good=S.result.under; stage.burst(H.pin,'win',good?80:24); good?sfx.win():sfx.ok(); if(good) stage.cheer(S.crew,true); await wait(calm?0:(good?600:300)/stage.speed) } else if(S.phase!=='play') sfx.lose();
+  if(S.phase!=='play'&&!S.gaveUp){ const good=S.result.under; stage.burst([H.pin,H.ps],'win',good?80:24); good?sfx.win():sfx.ok(); if(good) stage.cheer(S.crew,true); await wait(calm?0:(good?600:300)/stage.speed) } else if(S.phase!=='play') sfx.lose();
   busy=false; save(); render();
 }
 
 /* ---------- After a hole: points × multi ---------- */
 let counting=0;
 function tally(then){
-  const r=S.result, d=S.strokes-S.hole.par, run=++counting, cold=shown!==JSON.stringify(S.hole); setScene(S.hole); if(cold) stage.tee(S.pos); stage.holeCam(); stage.hideAim(); if(stage.golfer&&!S.gaveUp) stage.golfer.visible=false;
+  const r=S.result, d=S.strokes-S.hole.par, run=++counting, cold=shown!==JSON.stringify(S.hole); setScene(S.hole); if(cold) stage.tee(R.here(S)); stage.holeCam(); stage.hideAim(); if(stage.golfer&&!S.gaveUp) stage.golfer.visible=false;
   put('tally',`<h2 class="big">${S.gaveUp?'Picked up':R.scoreName(S.strokes,S.hole.par)+(d<0?'!':'')}</h2><p class="dim">${many(S.strokes,'stroke')} on a par ${S.hole.par}</p>
     <div class="sum"><i class="pts" id="pts">0</i><i class="x">×</i><i class="mul" id="mul">1</i></div><ul id="multis"></ul><div class="total"><strong id="total">${r.base?'&nbsp;':'0 points'}</strong></div>${S.cut?`<div class="cutbar" id="cutbar"><i></i><span>To beat: ${num(S.cut)}</span></div>`:''}<p id="verdict" class="dim"></p>${then}`);
   const box=$('multis'), tick=(id,v)=>{ const e=$(id); if(!e) return; e.textContent=v; e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump') };
@@ -245,7 +275,7 @@ function tally(then){
 }
 function scored(){
   holeHead(); const tour=S.mode==='tour'; if(tour) $('sub').innerHTML=$('sub').textContent+ballsRow(S.balls);
-  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>`:`<button class="go" data-do="next">${S.n<2?'Next hole':'See my card'}</button>`);
+  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>`:`<button class="go" data-do="next">${S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
 }
 // The best single shot of the round, for bragging
 function bestShot(){ let b=null; S.holes.forEach((h,i)=>h.log.forEach(l=>{ const v=l.tier<0?-1:l.m+(l.xm-1)*2; if(l.tier>=1&&(!b||v>b.v)) b={...l,v,hole:i+1} })); return b }
@@ -321,9 +351,11 @@ function bagSheet(){ const a=sorted(S.bag); sheet(`<h2>Your bag</h2><p class="di
 function pickSheet(title,text,f,act){ sheet(`<h2>${title}</h2><p class="dim">${text}</p><div class="bag">${sorted(S.bag.filter(f)).map(c=>fold(c,flat(),{tag:'button',attr:`data-do="choosecard" data-u="${c.u}"`})).join('')}</div><p id="tell">Tap a card.</p><button class="go" id="sure" data-do="${act}" disabled>Pick a card</button><button class="text" data-do="shut">Never mind</button>`) }
 function caddieSheet(id){ const sell=S.mode==='tour'&&['shop','map','draft','loot','rest'].includes(S.phase); sheet(`<div class="meet">${face(id)}<span><h2>${CREW[id].name}</h2><span>${CREW[id].text}</span></span></div><div class="row even"><button class="go" data-do="shut">Done</button>${sell?`<button class="alt" data-do="sell" data-who="${id}">Sell for $${R.sellPrice(id)}</button>`:''}</div>`) }
 function trickSheet(){ const n=Object.keys(D.tricks).length, all=Object.keys(TRICKS).length; sheet(`<h2>Trick shots</h2><p class="dim">${n===all?'You have hit every one. Respect.':`You have hit ${n} of ${all}. Pull one off and it adds to the multi every time.`}</p><ul class="tricks">${Object.entries(TRICKS).map(([id,t])=>`<li class="${D.tricks[id]?'got':''}"><span><b>${t.name}</b>${t.text}</span><em>+${t.m}</em>${D.tricks[id]?`<small>Hit ${D.tricks[id]===1?'once':num(D.tricks[id])+' times'}</small>`:''}</li>`).join('')}</ul><h3>How rare was that?</h3><p>Every shot gets a rating from how much multi it earns. The rarer it is, the more flair it pays.</p><div class="ladder">${TIERS.map((t,i)=>`<div>${tierTag(i)}<span>${t.flair?`+${num(t.flair)} flair`:'No bonus'}</span><b>${D.tiers[i]?num(D.tiers[i]):'—'}</b></div>`).join('')}</div>${CLOSE}`) }
-function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot 15 yards, sand costs 30. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Bad hand? Select the cards you hate and swap them.</li></ul>
+function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot ${R.COST.rough} yards, sand costs ${R.COST.sand}, trees cost ${R.COST.trees}. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Bad hand? Select the cards you hate and swap them.</li></ul>
   <h3>Points × multi</h3><p>Your score on the hole plus flair makes the points. Combos, trick shots and caddies make the multi. Hitting a plain club at the flag is safe but small. Slice into Hook, wind up then Unload, or stack everything on one swing and it gets silly. Every stroke over par cuts the hole in half again.</p>
-  <h3>The daily</h3><p>Three hard holes, one try, and everyone gets the same bag, caddies, wind and weather. You have ${DAILY.clock} seconds a shot, then you stop the needle in the middle. More cards make the needle faster. Seconds you don't use are worth points. Try to beat the house pro.</p>
+  <h3>The swing</h3><p>Once you pick your cards you stop the needle twice. The first is distance, the second is left or right. Both dead centre is a perfect swing and adds to your multi. Miss badly and you are in the trees, the water or out of bounds, and something stupid might happen to your ball on the way. More cards make it faster, and the weather messes with it.</p>
+  <h3>Left and right</h3><p>The arrows aim you 10 or 20 yards off the flag. Use them to go around trouble, or to make room for a shot that bends. A Slice bends right and a Hook bends left, so one after the other goes straight.</p>
+  <h3>The daily</h3><p>Five hard holes, one try, and everyone gets the same bag, caddies, wind and weather. You have ${DAILY.clock} seconds to pick each shot, and seconds you don't use are worth points. Try to beat the house pro.</p>
   <h3>The Tour</h3><p>Every hole has a score to beat, and it keeps climbing. Miss it and you lose a ball. Run out and you're done. Holes pay cash and cards, tough holes pay a caddie, and you can hold five caddies at once. No timer.</p>
   <h3>Weather</h3><ul class="list">${Object.entries(WEATHER).filter(([,w])=>w.wild).map(([k,w])=>`<li><b>${w.name}.</b> ${w.text}</li>`).join('')}</ul>${CLOSE}`) }
 const LEVELS={auto:'Auto',0:'Low',1:'Medium',2:'High'};
@@ -387,21 +419,21 @@ const DO={
   tell(b){const c=S.bag.find(c=>c.u==b.dataset.u);for(const x of $('sheet').querySelectorAll('.card'))x.setAttribute('aria-pressed',x===b);$('tell').textContent=CARDS[c.id].name+': '+about(c);sfx.tap()},
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
-  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto')D.auto=2;frames=slow=0;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
+  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;if(D.level==='auto'){D.auto=2;D.capped=false}frames=slow=0;stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   async share(b){const t=shareText();try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
 function leave(){ Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
-function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; if(!D.history.some(h=>h.key===S.key)) D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
+function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
-  if(b.id==='hit') return hit(); if(b.id==='swap'){ if(!busy&&R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
+  if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit') return hit(); if(b.id==='swap'){ if(!busy&&R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
   if(b.dataset.tip){ if(busy) return; const id=b.dataset.tip; sfx.tap(); if(S.phase==='play'&&S.teed) return toast(CREW[id].name,CREW[id].text,'',2400); return caddieSheet(id) }
   if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; const u=+b.dataset.u, on=!S.sel.includes(u); S.sel=on?[...S.sel,u]:S.sel.filter(x=>x!==u); peeked=on&&(CARDS[S.hand.find(c=>c.u===u).id].text)?u:null; on?sfx.lift():sfx.drop(); update(); return }
   const f=DO[b.dataset.do]; if(f&&!(busy&&b.dataset.do!=='shut')){ if(!['shut','toggle','level','tell','read','choosecard','node','peek'].includes(b.dataset.do)) sfx.tap(); f(b) }
 });
 $('view').addEventListener('pointerdown',()=>{ if(busy&&!D.fast){ stage.speed=3.2; const t=setInterval(()=>{if(!busy){stage.speed=D.fast?1.9:1;clearInterval(t)}},80) } });
-addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) hit(); else if(e.key==='s') $('swap').click() });
+addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) hit(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
 for(const ev of ['pagehide','visibilitychange']) addEventListener(ev,save,true);
 setInterval(()=>{ if(!S&&$('sheet').hidden) render() },60000);
 Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render() }).catch(e=>console.warn('online',e));
@@ -410,4 +442,5 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; render() };
 hot?.ready?hot.ready(boot):boot(hot?.data);
-if(window.__still) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net};
+if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net};
+load3D();

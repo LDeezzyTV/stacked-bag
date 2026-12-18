@@ -1,11 +1,12 @@
 // Stacked Bag: every rule of the game lives in this file. No graphics, no timers.
 // Cards play in the order you tap them. Change the numbers here to change how the game plays.
 
-export const VERSION = 2;                          // bump this when a change would make old rounds play out differently
+export const VERSION = 3;                          // bump this when a change would make old rounds play out differently
 export const HAND = 6, SWAPS = 2, FOCUS = 3;       // cards held, swaps per hole, Focus per shot
-export const DAILY = {holes:3, over:4, clock:30};  // holes, strokes over par before you pick up, seconds per shot
-export const TOUR = {balls:5, maxBalls:8, maxCrew:5, cash:5, stretch:.03, drink:3, cut:200, grow:1.27};
-export const WINDS = [-15,-10,-5,0,5,10,15], COST = {rough:15, sand:30, crater:30};
+export const DAILY = {holes:5, over:4, clock:30};  // holes, strokes over par before you pick up, seconds per shot
+export const TOUR = {balls:5, maxBalls:8, maxCrew:5, cash:5, stretch:.03, drink:3, cut:160, grow:1.25};
+export const WINDS = [-15,-10,-5,0,5,10,15], COST = {rough:15, sand:30, crater:30, trees:40};
+export const FAIR = 20, WILD = 40, AIMS = [-20,-10,0,10,20], CROSS = [-2,-1,-1,0,0,1,1,2];   // fairway half width, where the trees start, how far you can aim off, crosswinds
 
 /* ---------- Cards ----------
    Clubs have yards. Swing cards have do(x), which runs when the card plays. x has:
@@ -16,40 +17,42 @@ export const CARDS = {
   driver:{name:'Driver',yards:250,n:1,art:'wood',rare:1}, wood3:{name:'3 wood',yards:215,n:1,art:'wood',rare:1}, iron2:{name:'2 iron',yards:230,art:'iron',rare:1}, hybrid:{name:'Hybrid',yards:190,art:'wood',rare:1},
   iron5:{name:'5 iron',yards:170,n:1,art:'iron',rare:1}, iron7:{name:'7 iron',yards:145,n:2,art:'iron',rare:1}, iron9:{name:'9 iron',yards:120,n:1,art:'iron',rare:1},
   wedge:{name:'Wedge',yards:90,n:2,art:'wedge',rare:1}, lob:{name:'Lob',yards:60,n:1,art:'wedge',rare:1}, chip:{name:'Chip',yards:30,n:1,art:'wedge',rare:1}, putter:{name:'Putter',yards:10,art:'putter',rare:1},
-  banana:{name:'Banana wood',yards:215,art:'banana',rare:2,text:'Counts as a Slice too, so it scores +0.5 multi.'},
-  twin:{name:'Spring iron',yards:170,art:'spring',rare:2,text:'Gives you 1 Charge.'},
-  loyal:{name:'Loyal wedge',yards:90,art:'loyal',rare:2,text:'Comes right back to your hand.'},
-  faithful:{name:'Old Faithful',yards:145,art:'faithful',rare:2,text:'Goes 10 yards further for good every time you use it.'},
-  glass:{name:'Glass driver',yards:330,art:'glass',rare:3,text:'Scores ×1.5 multi. One time in four, it shatters.'},
-  cannon:{name:'Cannon',yards:400,cost:1,art:'cannon',rare:3,text:'400 yards. Good luck stopping it.'},
-  finder:{name:'Finder',yards:160,art:'finder',rare:3,text:'Goes exactly to the flag if it is 160 yards away or less.'},
+  banana:{name:'Banana wood',yards:215,art:'banana',rare:2,text:'Counts as a Slice too, so it bends 10 right and scores +0.5 multi.'},
+  twin:{name:'Spring iron',yards:170,art:'spring',rare:2,text:'Gives you 2 Charge.'},
+  loyal:{name:'Loyal wedge',yards:90,art:'loyal',rare:2,text:'Scores +0.4 multi and comes right back to your hand.'},
+  faithful:{name:'Old Faithful',yards:145,art:'faithful',rare:2,text:'Scores +0.2 multi for every time you have ever used it.'},
+  glass:{name:'Glass driver',yards:330,art:'glass',rare:3,text:'Scores ×2 multi. One time in four, it shatters.'},
+  cannon:{name:'Cannon',yards:400,art:'cannon',rare:3,text:'Scores +1 multi. Good luck stopping it.'},
+  finder:{name:'Finder',yards:160,art:'finder',rare:3,text:'Goes exactly to the flag if it is 160 yards away or less, and never left or right.'},
 
-  smash:{name:'Smash',tag:S=>count(S,'barb')?'+60':'+30',cost:1,n:2,art:'smash',rare:1,text:'Adds 30 yards.',do:x=>{const b=x.crew('barb');x.add(b?60:30);if(b)x.multi(.25*b)}},
+  smash:{name:'Smash',tag:S=>count(S,'barb')?'+60':'+30',cost:1,n:2,art:'smash',rare:1,text:'Adds 30 yards.',do:x=>{const b=x.crew('barb');x.add(b?60:30);if(b)x.multi(.5*b)}},
   choke:{name:'Choke up',tag:'−15',cost:0,n:1,art:'choke',rare:1,text:'Takes off 15 yards.',do:x=>x.add(-15)},
   half:{name:'Half swing',tag:'÷2',cost:0,n:1,art:'half',rare:1,text:'Halves your yards so far.',do:x=>x.mul(.5)},
   top:{name:'Topspin',tag:'+10',cost:0,art:'top',rare:1,text:'Adds 10 yards.',do:x=>x.add(10)},
   back:{name:'Backspin',tag:'−10',cost:0,art:'back',rare:1,text:'Takes off 10 yards.',do:x=>x.add(-10)},
   nudge:{name:'Nudge',tag:'+5',cost:0,n:1,art:'nudge',rare:1,text:'Adds 5 yards.',do:x=>x.add(5)},
   tap:{name:'Soft hands',tag:'−5',cost:0,art:'tap',rare:1,text:'Takes off 5 yards.',do:x=>x.add(-5)},
-  slice:{name:'Slice',tag:S=>count(S,'bob')?'+'+40*count(S,'bob'):'−20',cost:0,n:2,art:'slice',rare:1,text:'Takes off 20 yards and scores +0.5 multi.',do:x=>{const b=x.crew('bob');x.add(b?40*b:-20);x.sliced()}},
-  hook:{name:'Hook',tag:'+90',cost:0,art:'hook',rare:1,text:'Right after a Slice: adds 90 yards and scores +1 multi. Any other time: takes off 20.',do:x=>{if(x.last&&isSlice(x.last)){x.add(90);x.multi(1)}else x.add(-20)}},
-  windup:{name:'Windup',tag:'⚡1',cost:0,art:'windup',rare:1,text:'Gives you 1 Charge. Charge waits until you Unload it.',do:x=>x.charge++},
-  unload:{name:'Unload',tag:'⚡!',cost:1,art:'unload',rare:1,text:'Spends all your Charge. Each one adds 30 yards and scores +0.5 multi.',do:x=>{const n=x.charge,k=x.crew('chuck');x.charge=0;x.spent+=n;if(n){x.add(n*(30+10*k));x.multi(.5*n)}}},
+  slice:{name:'Slice',tag:S=>has(S,'bob')?'+0':'−20',cost:0,n:2,art:'slice',rare:1,text:'Takes off 20 yards, bends 10 right and scores +0.5 multi.',do:x=>{if(!x.crew('bob'))x.add(-20);x.sliced()}},
+  hook:{name:'Hook',tag:'+90',cost:0,n:1,art:'hook',rare:1,text:'Bends 10 left. Right after a Slice it also adds 90 yards and scores +1 multi. Any other time it takes off 20.',do:x=>{x.bend(-10);if(x.last&&isSlice(x.last)){x.add(90);x.multi(1)}else x.add(-20)}},
+  windup:{name:'Windup',tag:'⚡1',cost:0,art:'windup',rare:1,text:'Gives you 1 Charge. It keeps, even on the next hole, until you Unload it.',do:x=>x.charge++},
+  unload:{name:'Unload',tag:'⚡!',cost:1,art:'unload',rare:1,text:'Spends all your Charge. Each one adds 15 yards, and each scores more than the last: +0.3, +0.6, +0.9 and up.',do:x=>{const n=x.charge;x.charge=0;x.spent+=n;if(n){x.add(15*n);x.multi(.15*n*(n+1))}}},
   turbo:{name:'Turbo',tag:'×1.5',cost:1,art:'turbo',rare:1,text:'Multiplies your yards so far by 1.5.',do:x=>x.mul(1.5)},
-  ladder:{name:'Ladder',tag:'+15 each',cost:1,art:'ladder',rare:1,text:'Adds 15 yards for every card before it.',do:x=>x.add(15*x.played.length)},
-  quick:{name:'Fast hands',tag:'◉2',cost:0,art:'quick',rare:2,text:'If you play it first, it gives you 2 Focus for this shot.',do:()=>{}},
+  ladder:{name:'Ladder',tag:'+10 each',cost:1,art:'ladder',rare:1,text:'Adds 10 yards and scores +0.2 multi for every card before it.',do:x=>{x.add(10*x.played.length);x.multi(.2*x.played.length)}},
+  quick:{name:'Fast hands',tag:'◉2',cost:0,art:'quick',rare:2,text:'If you play it first, it gives you 2 Focus for this shot and scores +0.25 multi.',do:x=>{if(x.i===0)x.multi(.25)}},
   waggle:{name:'Waggle',tag:'next ×2',cost:1,art:'waggle',rare:2,text:'The next card counts twice.',do:x=>x.boost++},
   echo:{name:'Echo',tag:'again',cost:1,art:'echo',rare:2,text:'Plays the card before it again.',do:x=>{if(x.last&&x.last.id!=='echo')x.again(x.last)}},
   showboat:{name:'Showboat',tag:'+1 multi',cost:1,art:'showboat',rare:2,text:'Takes off 30 yards and scores +1 multi.',do:x=>{x.add(-30);x.multi(1)}},
   juice:{name:'Juice',tag:'×2 close',cost:1,art:'juice',rare:2,text:'Stop within 10 yards of the flag and score ×2 multi.',do:x=>x.later(p=>{if(p.miss<=10&&(p.zone==='green'||p.zone==='hole'))x.xmulti(2)})},
   skimmer:{name:'Skipping stone',tag:'skips',cost:1,art:'skimmer',rare:2,text:'This shot skips off water. Each skip scores +1 multi.',do:x=>{x.skips++;x.skipPay+=1}},
-  aim:{name:'Dead aim',tag:'15 closer',cost:1,art:'finder',rare:2,text:'The ball stops up to 15 yards closer to the flag.',do:x=>x.pull+=15},
+  aim:{name:'Dead aim',tag:'10 closer',cost:1,art:'finder',rare:2,text:'The ball stops up to 10 yards closer to the flag.',do:x=>x.pull+=10},
   stinger:{name:'Stinger',tag:'steady',cost:1,art:'stinger',rare:2,text:'This shot ignores wind, weather and a bad lie.',do:x=>x.steady=true},
+  bank:{name:'Bank shot',tag:'kicks back',cost:0,art:'bank',rare:2,text:'If it sails off either side, it kicks back to the fairway and scores +1.5 multi.',do:x=>x.bank++},
+  laser:{name:'Laser sight',tag:'easy swing',cost:1,art:'laser',rare:1,text:'The sweet spots on this swing are twice as big.',do:x=>x.sight++},
   walkoff:{name:'Walk-off',tag:'last',cost:1,art:'walkoff',rare:2,text:'If you play it last, it scores +0.25 multi for every card in the shot.',do:x=>{if(x.i===x.cards.length-1)x.multi(.25*x.cards.length)}},
-  hero:{name:'Hero ball',tag:'×3 or −1',cost:1,art:'hero',rare:2,text:'A coin flip. Heads scores ×3 multi. Tails costs you 1 multi.',do:x=>x.flips++},
+  hero:{name:'Hero ball',tag:'×3 or ÷2',cost:1,art:'hero',rare:2,text:'A coin flip. Heads scores ×3 multi. Tails cuts it in half.',do:x=>x.flips++},
   rocket:{name:'Rocket',tag:'×2',cost:2,art:'rocket',rare:3,text:'Doubles your yards so far.',do:x=>x.mul(2)},
-  orbit:{name:'Orbit',tag:'laps',cost:1,art:'orbit',rare:3,text:'Every 1,000 yards laps the planet and scores +3 multi. Only the yards left over count.',do:x=>x.orbit++},
-  slam:{name:'Grand slam',tag:'×2 multi',cost:2,once:true,art:'slam',rare:3,text:'Scores ×2 multi. Once a hole.',do:x=>x.xmulti(2)},
+  orbit:{name:'Orbit',tag:'×2, laps',cost:2,art:'orbit',rare:3,text:'Doubles your yards so far. Every 500 yards laps the planet for +2 multi, and only the yards left over count.',do:x=>{x.mul(2);x.orbit++}},
+  slam:{name:'Grand slam',tag:'×2 multi',cost:3,once:true,art:'slam',rare:3,text:'Scores ×2 multi. Once a hole.',do:x=>x.xmulti(2)},
   gimme:{name:'Gimme',tag:'it counts',cost:2,once:true,art:'gimme',rare:3,text:'Reach the green and it counts as holed. Once a hole.',do:x=>x.gimme=true},
   // These work on their own, before you swing
   tip:{name:'Caddie\'s tip',tag:'draw 2',cost:1,use:true,art:'tip',rare:1,text:'Draw 2 cards.',go:S=>more(S,2)},
@@ -66,32 +69,33 @@ export const upText = id => { const d=CARDS[id]; return d.art==='wedge'||id==='l
 /* ---------- Caddies ----------
    Most of what they do is in HOOKS below, or where the code asks x.crew('name'). tour = only offered on the Tour. */
 export const CREW = {
-  bob:{name:'Banana Bob',text:'Every Slice adds 40 yards instead of losing 20.',cost:6}, lou:{name:'Lucky Lou',text:'Every Slice scores +1 multi instead of +0.5.',cost:6},
-  vic:{name:'Vulture Vic',text:'Each Slice in your bag scores +0.2 multi every hole.',cost:6,tour:true}, dale:{name:'Double Dale',text:'Once a hole, play two clubs in one shot.',cost:8},
+  bob:{name:'Banana Bob',text:'Slices fly straight and lose no yards. Each one you play in a hole scores +0.5 more than the last.',cost:6}, lou:{name:'Lucky Lou',text:'Every Slice scores +1 multi instead of +0.5.',cost:6},
+  vic:{name:'Vulture Vic',text:'Each Slice in your bag scores +0.3 multi every hole.',cost:6,tour:true}, dale:{name:'Double Dale',text:'Once a hole, play two clubs in one shot.',cost:8},
   skip:{name:'Skipper',text:'Every shot skips off water. Each skip scores +0.5 multi.',cost:7}, juan:{name:'One-Putt Juan',text:'You never need a second putt.',cost:8},
-  wendy:{name:'Windy Wendy',text:'The wind is always at your back.',cost:5}, barb:{name:'Big Barb',text:'Smash adds 60 yards and scores +0.25 multi.',cost:5},
+  wendy:{name:'Windy Wendy',text:'The wind is always at your back, and never blows sideways.',cost:5}, barb:{name:'Big Barb',text:'Smash adds 60 yards and scores +0.5 multi.',cost:5},
   molly:{name:'Mulligan Molly',text:'Your first lost ball each hole is free.',cost:6}, pat:{name:'Pushy Pat',text:'3 extra swaps every hole. Each one you don\'t use scores +0.15 multi.',cost:7},
-  carl:{name:'Copycat Carl',text:'The first swing card in every shot counts twice.',cost:8}, eddie:{name:'Encore Eddie',text:'The last card in every shot counts twice.',cost:8},
-  meg:{name:'Magnet Meg',text:'Stop within 5 yards of the flag and it drops in.',cost:8}, ike:{name:'Iron Ike',text:'Every iron goes 40 yards further and scores 40 flair.',cost:5},
-  sandy:{name:'Sandy',text:'Sand, craters and rough cost you nothing, and shots from them score +1 multi.',cost:6}, bert:{name:'Early Bert',text:'Tee shots go 60 yards further and score +0.25 multi.',cost:6},
+  carl:{name:'Copycat Carl',text:'The first swing card in every shot counts twice and scores +0.25 multi.',cost:8}, eddie:{name:'Encore Eddie',text:'The last card in every shot counts twice.',cost:8},
+  meg:{name:'Magnet Meg',text:'Stop within 5 yards of the flag and it drops in.',cost:8}, ike:{name:'Iron Ike',text:'Every iron goes 40 yards further and scores +0.4 multi.',cost:5},
+  sandy:{name:'Sandy',text:'Sand and craters cost you nothing. Landing in one scores +1 multi, and so does hitting out.',cost:6}, bert:{name:'Early Bert',text:'Tee shots go 60 yards further and score +0.25 multi.',cost:7},
   pete:{name:'Pockets Pete',text:'You hold one extra card.',cost:8}, gus:{name:'Grip-It Gus',text:'Your Driver goes 375 yards and scores +0.5 multi.',cost:6},
-  tina:{name:'Tinker Tina',text:'You get 1 extra Focus every shot.',cost:9}, zoe:{name:'Zen Zoe',text:'Focus you don\'t use carries over, up to 6.',cost:7},
-  moe:{name:'Purist Moe',text:'A club with no swing cards flies 25% further and scores ×1.5 multi.',cost:7}, connie:{name:'Combo Connie',text:'Shots with 4 or more cards score ×1.5 multi.',cost:8},
-  chuck:{name:'Charged-Up Chuck',text:'Start every hole with 2 Charge. Each Charge adds 10 more yards.',cost:7}, dee:{name:'Daredevil Dee',text:'Stop within 10 yards of water, sand or a crater and score +1 multi.',cost:6},
-  lonnie:{name:'Long-Shot Lonnie',text:'Holing out from off the green scores ×2 multi.',cost:8}, shelly:{name:'Showboat Shelly',text:'Every hole scores +1 multi.',cost:5},
-  norma:{name:'Stormy Norma',text:'Holes with wild weather score ×1.5 multi.',cost:7}, penny:{name:'Penny Wedge',text:'Every wedge you play scores 80 flair.',cost:5},
-  fay:{name:'Full-Send Fay',text:'Every 100 yards a shot carries scores +0.15 multi.',cost:7}, rusty:{name:'Rusty',text:'Every once-a-hole card you use scores +1 multi.',cost:6},
+  tina:{name:'Tinker Tina',text:'You get 2 extra Focus every shot and hold one extra card.',cost:9}, zoe:{name:'Zen Zoe',text:'Focus you don\'t use carries over, up to 6, and scores +0.1 multi each.',cost:7},
+  moe:{name:'Purist Moe',text:'A club with no swing cards flies 25% further and scores +0.75 multi.',cost:7}, connie:{name:'Combo Connie',text:'Shots with 4 or more cards score ×1.35 multi.',cost:9},
+  chuck:{name:'Charged-Up Chuck',text:'Get 2 free Charge at the start of every hole.',cost:7}, dee:{name:'Daredevil Dee',text:'Stop within 10 yards of water, sand or a crater and score +1 multi.',cost:6},
+  woody:{name:'Backwoods Woody',text:'Rough and trees cost you nothing, and shots from them score +1 multi.',cost:6}, stella:{name:'Steady Stella',text:'Your sweet spots are 60% bigger.',cost:7},
+  carla:{name:'Chaos Carla',text:'Anything but a perfect swing can cause a mishap, and every mishap scores +1.5 multi.',cost:6}, lonnie:{name:'Long-Shot Lonnie',text:'Holing out from off the green scores ×2 multi.',cost:8}, shelly:{name:'Showboat Shelly',text:'Every hole scores +1 multi.',cost:5},
+  norma:{name:'Stormy Norma',text:'Holes with wild weather score ×1.5 multi.',cost:7}, penny:{name:'Penny Wedge',text:'Every wedge you play scores 100 flair and +0.25 multi.',cost:5},
+  fay:{name:'Full-Send Fay',text:'Every 100 yards a shot carries scores +0.2 multi.',cost:7}, rusty:{name:'Rusty',text:'Every once-a-hole card you use scores +1 multi.',cost:6},
   tim:{name:'Tiny Tim',text:'With 12 cards or fewer in your bag, every hole scores ×2 multi.',cost:8,tour:true}, hal:{name:'Hoarder Hal',text:'Every card in your bag scores +0.06 multi each hole.',cost:6,tour:true},
-  sal:{name:'Snowball Sal',text:'Scores +0.2 multi for every hole you have finished.',cost:8,tour:true}, hank:{name:'Heater Hank',text:'Your birdie streak scores triple.',cost:6,tour:true},
+  sal:{name:'Snowball Sal',text:'Scores +0.2 multi for every hole you have finished.',cost:8,tour:true}, hank:{name:'Heater Hank',text:'Your birdie streak scores triple, and pars keep it alive.',cost:6,tour:true},
   cathy:{name:'Cash Cathy',text:'Every birdie or better pays $4 more.',cost:5,tour:true}, ben:{name:'Banker Ben',text:'Every $2 you are holding scores +0.1 multi.',cost:7,tour:true},
   mabel:{name:'Medic Mabel',text:'Beat the cut by double and win back a ball.',cost:7,tour:true}, uma:{name:'Understudy Uma',text:'Copies the caddie hired just before her.',cost:9,tour:true}
 };
 // end(x): before the ball lands. land(x,p): once we know where it stopped. hole(S,add,times): when the hole is scored.
 const HOOKS = {
-  bert:{end:x=>{if(x.S.pos===0){x.add(60,'Bert');x.multi(.25)}}}, moe:{end:x=>{if(x.cards.length===1){x.mul(1.25,'Moe');x.xmulti(1.5)}}}, connie:{land:x=>{if(x.cards.length>=4)x.xmulti(1.5)}},
-  dee:{land:(x,p)=>{if(!p.wet&&x.H.haz.some(h=>p.to>=h.a-10&&p.to<=h.b+10))x.multi(1);else return false}}, lonnie:{land:(x,p)=>{if(p.zone==='hole')x.xmulti(2);else return false}},
-  fay:{land:(x,p)=>x.multi(.15*Math.floor(p.carry/100))}, sandy:{land:x=>{if(COST[x.lie])x.multi(1);else return false}},
-  shelly:{hole:(S,add)=>add(1)}, norma:{hole:(S,add,times)=>WEATHER[S.hole.weather].wild&&times(1.5)}, vic:{hole:(S,add)=>add(.2*S.bag.filter(isSlice).length)}, tim:{hole:(S,add,times)=>S.bag.length<=12&&times(2)},
+  bert:{end:x=>{if(x.S.pos===0){x.add(60,'Bert');x.multi(.25)}}}, moe:{end:x=>{if(x.cards.length===1){x.mul(1.25,'Moe');x.multi(.75)}}}, connie:{land:x=>{if(x.cards.length>=4)x.xmulti(1.35)}},
+  dee:{land:(x,p)=>{if(!p.wet&&close(x.H,p.to,10).some(Boolean))x.multi(1);else return false}}, lonnie:{land:(x,p)=>{if(p.zone==='hole')x.xmulti(2);else return false}},
+  fay:{land:(x,p)=>x.multi(.2*Math.floor(p.carry/100))}, sandy:{land:(x,p)=>{const n=[x.lie,p.zone].filter(z=>z==='sand'||z==='crater').length;if(n)x.multi(n);else return false}}, woody:{land:x=>{if(x.lie==='rough'||x.lie==='trees')x.multi(1);else return false}}, zoe:{land:(x,p)=>{if(p.left>0)x.multi(.1*Math.min(6,p.left));else return false}},
+  shelly:{hole:(S,add)=>add(1)}, norma:{hole:(S,add,times)=>WEATHER[S.hole.weather].wild&&times(1.5)}, vic:{hole:(S,add)=>add(.3*S.bag.filter(isSlice).length)}, tim:{hole:(S,add,times)=>S.bag.length<=12&&times(2)},
   hal:{hole:(S,add)=>add(.06*S.bag.length)}, sal:{hole:(S,add)=>add(.2*S.done)}, ben:{hole:(S,add)=>add(.1*Math.floor(S.cash/2))}, pat:{hole:(S,add)=>add(.15*S.swaps)}
 };
 // Who is really working: Uma turns into whoever stands before her
@@ -103,21 +107,27 @@ export const has = (S,id) => count(S,id)>0;
 export const TRICKS = {
   snake:{name:'The Snake',text:'Play a Slice, then a Hook right after it.',m:1,t:(x)=>x.ids.some((id,i)=>id==='hook'&&i&&isSlice({id:x.ids[i-1]}))},
   dip:{name:'Double dip',text:'Play the same swing card twice in a row.',m:0.5,t:x=>x.ids.some((id,i)=>i&&id===x.ids[i-1]&&!CARDS[id].yards)},
-  stairs:{name:'Staircase',text:'Three plus cards in a row, each bigger than the last.',m:1.5,t:x=>{let n=0,l=0;for(const [v] of x.adds){if(v>l){n++}else n=v>0?1:0;l=v>0?v:0;if(n>=3)return true}return false}},
-  yoyo:{name:'Yo-yo',text:'Your yards go up, then down, then up again.',m:1,t:x=>{const d=x.adds.map(a=>Math.sign(a[0]));return d.some((v,i)=>v>0&&d.slice(i+1).some((w,j)=>w<0&&d.slice(i+j+2).includes(1)))}},
-  house:{name:'Full house',text:'Play 5 or more cards in one shot.',m:1.5,t:x=>x.cards.length>=5},
-  allin:{name:'All in',text:'Spend 4 or more Focus on one shot.',m:0.5,t:x=>x.paid>=4},
+  power:{name:'Power play',text:'Play Smash, then Turbo or Rocket right after it.',m:0.75,t:x=>x.ids.some((id,i)=>i&&(id==='turbo'||id==='rocket')&&x.ids[i-1]==='smash')},
+  butter:{name:'Like butter',text:'Finish with Backspin or Soft hands and stop within 5 yards.',m:1,t:(x,p)=>['back','tap'].includes(x.ids.at(-1))&&p.miss<=5&&!p.wet},
+  curtain:{name:'Curtain call',text:'Play Showboat, then finish with Walk-off.',m:1.5,t:x=>x.ids.at(-1)==='walkoff'&&x.ids.at(-2)==='showboat'},
+  stairs:{name:'Staircase',text:'Three plus cards in a row, each bigger than the last.',m:2,t:x=>{let n=0,l=0;for(const [v] of x.adds){if(v>l){n++}else n=v>0?1:0;l=v>0?v:0;if(n>=3)return true}return false}},
+  yoyo:{name:'Yo-yo',text:'Your yards go up, then down, then up again.',m:0.75,t:x=>{const d=x.adds.map(a=>Math.sign(a[0]));return d.some((v,i)=>v>0&&d.slice(i+1).some((w,j)=>w<0&&d.slice(i+j+2).includes(1)))}},
+  house:{name:'Full house',text:'Play 5 or more cards in one shot.',m:2,t:x=>x.cards.length>=5},
+  allin:{name:'All in',text:'Spend 4 or more Focus on one shot.',m:1,t:x=>x.paid>=4},
   dump:{name:'Blackout',text:'Unload 4 or more Charge at once.',m:1.5,t:x=>x.spent>=4},
-  naked:{name:'Naked club',text:'One club, no help, and you stop within 5 yards.',m:1,t:(x,p)=>x.cards.length===1&&p.miss<=5},
-  needle:{name:'The Needle',text:'Stop exactly on the flag.',m:1.5,t:(x,p)=>p.raw===0},
-  thread:{name:'Threading it',text:'Stop on dry land with trouble within 15 yards on both sides.',m:1.5,t:(x,p)=>!p.wet&&p.zone!=='hole'&&x.H.haz.some(h=>h.b<p.to&&p.to-h.b<=15)&&x.H.haz.some(h=>h.a>p.to&&h.a-p.to<=15)},
-  escape:{name:'Houdini',text:'From sand, rough or a crater to within 10 yards.',m:1,t:(x,p)=>!!COST[x.lie]&&p.miss<=10},
+  naked:{name:'Naked club',text:'One club, no help, and you stop within 5 yards.',m:0.5,t:(x,p)=>x.cards.length===1&&p.miss<=5},
+  needle:{name:'The Needle',text:'Stop exactly on the flag.',m:1,t:(x,p)=>p.raw===0},
+  thread:{name:'Threading it',text:'Stop with trouble within 10 yards on both sides of you.',m:1.5,t:(x,p)=>{if(p.zone==='hole'||TROUBLE[p.zone])return false;const c=close(x.H,p.to,10);return c[0]&&c[1]||c[2]&&c[3]}},
+  escape:{name:'Houdini',text:'From sand, trees or a crater to within 10 yards.',m:1,t:(x,p)=>COST[x.lie]>15&&p.miss<=10},
   water:{name:'Walk on water',text:'Skip off the water and stay dry.',m:0.5,t:(x,p)=>p.skipped>0&&!p.wet},
   sink:{name:'Skip and sink',text:'Skip off the water and reach the green.',m:1,t:(x,p)=>p.skipped>0&&(p.zone==='green'||p.zone==='hole')},
   moon:{name:'Moonshot',text:'Carry 500 yards or more.',m:0.5,t:(x,p)=>p.carry>=500},
   lap:{name:'Frequent flyer',text:'Lap the planet.',m:2,t:(x,p)=>p.laps>0},
   struck:{name:'Lightning rod',text:'Play the charged card and reach the green.',m:1,t:(x,p)=>x.struck&&(p.zone==='green'||p.zone==='hole')},
   boomerang:{name:'Boomerang',text:'Reach the green from behind the flag.',m:0.5,t:(x,p)=>p.dir<0&&(p.zone==='green'||p.zone==='hole')},
+  bent:{name:'Shot shaper',text:'Aim away from the flag and bend it back onto the green.',m:0.5,t:(x,p)=>x.aim&&x.aim+x.curve===0&&(p.zone==='green'||p.zone==='hole')},
+  path:{name:'Cart path',text:'Bounce off the cart path and stay dry.',m:0.5,t:(x,p)=>p.kicked&&!p.banked},
+  oops:{name:'Meant to do that',text:'Have a mishap and still reach the green.',m:2,t:(x,p)=>!!p.oops&&(p.zone==='green'||p.zone==='hole')},
   ace:{name:'Ace',text:'A hole in one.',m:4,t:(x,p)=>p.zone==='hole'&&x.S.strokes===0}
 };
 // How rare the shot was. need = multi the shot earned, flair = points it pays
@@ -126,29 +136,51 @@ export const TIERS = [{name:'Safe',need:0,flair:0},{name:'Tidy',need:.5,flair:20
 // Weather changes the rules of one hole
 export const WEATHER = {
   clear:{name:'Clear',text:'No tricks. Just golf.'},
-  rain:{name:'Rain',text:'Every shot loses 10 yards, but the soft green means one putt within 10.',wild:true},
-  snow:{name:'Snow',text:'Water is frozen. Your ball slides 40 yards across it.',wild:true},
-  storm:{name:'Thunderstorm',text:'Lightning charges one card every shot. That card counts twice.',wild:true},
-  meteor:{name:'Meteor shower',text:'A meteor lands after every shot. Craters play like sand.',wild:true},
-  heat:{name:'Heat wave',text:'Thin air. Every shot flies 10% further.',wild:true},
-  fog:{name:'Fog',text:'You can\'t see where the ball will land. Do the math.',wild:true},
-  gale:{name:'Gale',text:'The wind is twice as strong.',wild:true},
-  moon:{name:'Low gravity',text:'Every club goes half as far again.',wild:true},
+  rain:{name:'Rain',text:'Shots lose 10 yards and the grip is slippery, but one putt within 10.',swing:{pure:.72},wild:true},
+  snow:{name:'Snow',text:'Water is frozen, so balls slide 40 yards across it. The needle slides too.',swing:{slide:1},wild:true},
+  storm:{name:'Thunderstorm',text:'Lightning charges one card every shot so it counts twice. It also blinds you mid-swing.',swing:{blink:1},wild:true},
+  meteor:{name:'Meteor shower',text:'A meteor lands after every shot and leaves a crater. The needle speeds up.',swing:{pass:.82},wild:true},
+  heat:{name:'Heat wave',text:'Shots fly 10% further. The sweet spot shimmers around.',swing:{wander:.5},wild:true},
+  fog:{name:'Fog',text:'You can\'t see where the ball will land. Do the math.',swing:{hide:1},wild:true},
+  gale:{name:'Gale',text:'The wind is twice as strong, and it pushes the sweet spot around.',swing:{wander:1},wild:true},
+  moon:{name:'Low gravity',text:'Every club goes half as far again. The needle floats.',swing:{pass:1.25,pure:.7},wild:true},
   aurora:{name:'Northern lights',text:'The first swing card in every shot counts twice.',wild:true},
-  eclipse:{name:'Eclipse',text:'Cards that add yards take them off, and the other way around.',wild:true},
-  quake:{name:'Earthquake',text:'The flag moves after every shot.',wild:true}
+  eclipse:{name:'Eclipse',text:'Cards that add yards take them off, and the other way around. Left is right, too.',swing:{flip:1},wild:true},
+  quake:{name:'Earthquake',text:'The flag moves after every shot, and the ground shakes while you swing.',swing:{shake:1},wild:true}
 };
 export const WORLDS = {
-  meadow:{name:'Clover Links',weather:['clear','rain','storm','gale','quake','meteor']}, desert:{name:'Red Mesa',weather:['heat','heat','gale','eclipse','quake','clear']},
-  alpine:{name:'Frostpine',weather:['snow','snow','aurora','fog','clear']}, coast:{name:'Gull Point',weather:['rain','storm','gale','clear','heat']},
-  autumn:{name:'Amber Hollow',weather:['fog','fog','gale','clear','eclipse','rain']}, volcano:{name:'Mount Shank',weather:['meteor','meteor','quake','heat','eclipse']},
-  sakura:{name:'Blossom Park',weather:['clear','rain','aurora','gale','storm']}, moon:{name:'Tranquility Greens',weather:['moon','moon','meteor']}
+  meadow:{name:'Clover Links',edge:['trees','trees','water','out'],weather:['clear','rain','storm','gale','quake','meteor']}, desert:{name:'Red Mesa',edge:['trees','out','trees'],weather:['heat','heat','gale','eclipse','quake','clear']},
+  alpine:{name:'Frostpine',edge:['trees','trees','water'],weather:['snow','snow','aurora','fog','clear']}, coast:{name:'Gull Point',edge:['water','water','out','trees'],weather:['rain','storm','gale','clear','heat']},
+  autumn:{name:'Amber Hollow',edge:['trees','trees','water'],weather:['fog','fog','gale','clear','eclipse','rain']}, volcano:{name:'Mount Shank',edge:['water','out','trees'],weather:['meteor','meteor','quake','heat','eclipse']},
+  sakura:{name:'Blossom Park',edge:['trees','water','out'],weather:['clear','rain','aurora','gale','storm']}, moon:{name:'Tranquility Greens',edge:['out','trees','water'],weather:['moon','moon','meteor']}
 };
 // The last hole of each Tour course has one of these on top
 export const BOSSES = {
-  noswap:{name:'The Purist',text:'No swaps on this hole.'}, island:{name:'The Moat',text:'Water on both sides of the green.'}, thick:{name:'The Jungle',text:'Rough and sand cost double.'},
+  noswap:{name:'The Purist',text:'No swaps on this hole.'}, island:{name:'The Moat',text:'Water on both sides of the green.'}, thick:{name:'The Jungle',text:'Rough, sand and trees cost double.'},
   tiny:{name:'The Stamp',text:'The green is tiny.'}, short:{name:'The Pickpocket',text:'You hold two fewer cards.'}, tired:{name:'The Marathon',text:'You get 1 less Focus every shot.'}, long:{name:'The Monster',text:'This hole is a third longer.'}
 };
+
+/* ---------- What can go wrong on a bad swing ----------
+   y = yards further or shorter, s = yards further offline, focus = Focus lost on your next shot */
+export const TROUBLE = {water:1,out:1,sand:1,crater:1,trees:1};
+export const MISHAPS = {
+  goose:{name:'You hit a goose',text:'It is fine. It is also furious.',y:-30}, branch:{name:'Off a branch',text:'It rattled around up there for a while.',y:-20,s:10,in:['meadow','alpine','autumn','sakura']},
+  fan:{name:'You hit a fan',text:'He wants you to sign the bruise.',y:-15,s:-5}, sprinkler:{name:'Sprinklers!',text:'You are soaked. 1 less Focus next shot.',focus:1,in:['meadow','coast','sakura','autumn']},
+  sign:{name:'Off the yardage sign',text:'It kicked hard to the side.',s:15}, divot:{name:'All divot',text:'Most of that was dirt.',y:-40}, cart:{name:'You dented a cart',text:'It took a long bounce down the path.',y:40},
+  gopher:{name:'Gopher!',text:'He moved your ball and he is not sorry.',y:-20,s:5,in:['meadow','sakura','autumn','coast']}, lucky:{name:'Lucky bounce',text:'Do not tell anyone about that one.',luck:1},
+  cactus:{name:'Cactus',text:'Getting it out took a while. 1 less Focus next shot.',y:-15,focus:1,in:['desert']}, snake:{name:'That was not a stick',text:'You swung in a hurry.',y:-25,s:10,in:['desert']},
+  bank:{name:'Plugged in a snowbank',text:'You had to dig. 1 less Focus next shot.',y:-20,focus:1,in:['alpine']}, yeti:{name:'Something threw it back',text:'Nobody saw what.',y:-45,in:['alpine']},
+  gull:{name:'A gull took it',text:'It got bored and dropped it.',y:-35,s:10,in:['coast']}, vent:{name:'Steam vent',text:'It launched your ball.',y:50,in:['volcano']}, rock:{name:'Off a lava rock',text:'Wild bounce.',y:20,s:15,in:['volcano']},
+  alien:{name:'Something moved it',text:'There are tiny footprints.',s:20,in:['moon']}, dust:{name:'Moon dust',text:'You can\'t see. 1 less Focus next shot.',focus:1,in:['moon']}
+};
+export const levelOf = off => ({0:0,5:1,10:2,20:3})[Math.abs(off)];
+// How far offline a bad tap sends it: longer shots miss bigger
+export const sideMiss = (d,carry) => Math.sign(d)*five([0,5,15,35][Math.abs(d)]*(carry>=180?1:carry>=80?.7:.4));
+// Everything the app needs to draw the two swing meters for this shot
+export function swingOf(S,us){
+  const p=plan(S,us), W=WEATHER[S.hole.weather].swing||{}, n=us.length-1, big=p.clean>=200, easy=(1+.6*count(S,'stella'))*(1+p.sight), k=(W.pure||1)*easy, w=crossNow(S);
+  return {...W, pure:Math.min(.14,Math.max(.022,(big?.042:p.clean<=80?.06:.05)-.003*n)*k), pass:Math.max(560,((big?800:930)-38*n)*(W.pass||1)), cross:w, mid:.5+w*(S.hole.weather==='gale'?.07:.05)};
+}
 
 /* ---------- Seeded dice: the same seed always gives the same hole, cards and wind ---------- */
 const hash = s => { let h=1779033703^s.length; for(const c of s){h=Math.imul(h^c.charCodeAt(0),3432918353);h=h<<13|h>>>19} return h>>>0 };
@@ -158,43 +190,64 @@ const pick = (a,r) => a[Math.floor(r()*a.length)], five = v => Math.round(v/5)*5
 const roll = (S,salt) => dice(S.dealSeed+'-roll'+S.turns+'-'+S.shots+'-'+salt)();
 
 /* ---------- Holes ---------- */
+/* A hole runs away from you. y is yards up the hole, s is yards to the side: left is minus, right is plus.
+   haz = {t, a, b, c, w}: from a to b yards, centred c to the side, w wide each way. */
+const root = (a,b) => Math.sqrt(a*a+b*b);
 export function genHole(r,par,{stretch=1,boss=null,world='meadow',weather='clear',tight=false}={}){
-  const R=(a,b)=>a+5*Math.floor(r()*((b-a)/5+1)), haz=[], add=(t,a,w)=>haz.push({t,a:five(a),b:five(a)+w});
+  const R=(a,b)=>a+5*Math.floor(r()*((b-a)/5+1)), haz=[], add=(t,a,l,c,w)=>haz.push({t,a:five(a),b:five(a)+l,c,w}), wet=k=>r()<k?'water':'sand';
   if(boss==='long') stretch*=1.33;
-  const pin=five(R(...{3:[140,205],4:[345,440],5:[490,575]}[par])*stretch), g=boss==='tiny'?5:tight?R(5,10):R(10,20), A=pin-g, B=pin+g;
+  const pin=five(R(...{3:[140,205],4:[345,440],5:[490,575]}[par])*stretch), g=boss==='tiny'?5:tight?R(5,10):R(10,20), gw=Math.max(13,Math.round(g*1.5)), gs=R(-15,15), ps=gs+pick(gw>=20?[-10,-5,0,5,10]:[-5,0,5],r), A=pin-g, B=pin+g;
   let guard=A-5;
-  if(boss==='island'){ guard=A-35; add('water',guard,30); add('water',B+5,30) }
+  if(boss==='island'){ guard=A-35; add('water',guard,30,gs,46); add('water',B+5,30,gs,46) }
   else{
-    if(r()<(tight?1:.75)){ const w=R(15,25); guard=A-5-w; add(r()<(tight?.6:.4)?'water':'sand',guard,w) }
-    if(r()<(tight?.8:.45)) add(r()<(tight?.6:.4)?'water':'sand',B+5,R(15,25));
+    if(r()<(tight?1:.75)){ const l=R(15,25), t=wet(tight?.6:.4); guard=A-5-l; add(t,guard,l,gs+R(-5,5),t==='water'?R(26,42):R(18,28)) }
+    if(r()<(tight?.8:.45)){ const t=wet(tight?.6:.4); add(t,B+5,R(15,25),gs+R(-10,10),t==='water'?R(26,42):R(18,28)) }
   }
-  if(pin<300){ if(r()<.6||weather==='snow'||tight) add('water',Math.min(pin*.45,guard-(tight?45:60)),R(25,40)) }
-  else for(let y=R(tight?175:215,245);y<guard-60;y+=tight?R(110,170):R(180,240)) add(r()<.7?'water':'sand',y,R(20,tight?40:30));
+  // Across the hole. Some you have to carry, some you can aim around
+  const across=(y,l)=>{ const t=wet(.7), full=r()<.5; add(t,y,l,full?0:R(-15,15),full?(t==='water'?R(40,46):28):R(14,20)) };
+  if(pin<300){ if(r()<.6||weather==='snow'||tight) across(Math.min(pin*.45,guard-(tight?45:60)),R(25,40)) }
+  else for(let y=R(tight?175:215,245);y<guard-60;y+=tight?R(110,170):R(180,240)) across(y,R(20,tight?40:30));
+  // Down the sides
+  const free=(a,b,c,w)=>!haz.some(h=>h.b>=a-4&&h.a<=b+4&&Math.abs(h.c-c)<h.w+w+3), beside=(t,a,l,c,w)=>{ a=five(a); if(free(a,a+l,c,w)) add(t,a,l,c,w) };
+  if(boss!=='island') for(const q of r()<.5?[-1,1]:[1,-1]) if(r()<(tight?.85:.55)) beside(wet(.3),pin-R(5,15),R(20,25),gs+q*(gw+R(10,15)),R(7,10));
+  for(let y=pin<300?R(60,90):R(150,190);y<guard-30;y+=R(70,130)) if(r()<(tight?.75:.55)){ const q=r()<.5?-1:1; beside(wet(.45),y,R(25,40),q*R(24,34),R(9,14)) }
   haz.sort((x,y)=>x.a-y.a);
-  return {par,pin,g,green:[A,B],haz,rough:pin<300?five(pin*.35):R(110,160),oob:B+(tight?45:60),boss,world,weather,bend:(r()*2-1),look:r()};
+  const edge=WORLDS[world].edge, L=pick(edge,r), E=r()<.75?pick(edge.filter(x=>x!==L).concat('trees'),r):L, path=par>3&&r()<.5?(r()<.5?-1:1):0;
+  return {par,pin,g,gw,gs,ps,green:[A,B],haz,edge:[L,E],path,rough:pin<300?five(pin*.35):R(110,160),oob:B+(tight?45:60),boss,world,weather,bend:(r()*2-1),look:r()};
 }
-export function zoneAt(H,y){
-  if(y===H.pin) return 'hole'; if(y===0) return 'tee'; if(y>H.oob||y<0) return 'out';
-  if(y>=H.green[0]&&y<=H.green[1]) return 'green';
-  for(const h of H.haz) if(y>=h.a&&y<=h.b) return h.t;
-  return y<H.rough||y>H.green[1]?'rough':'fairway';
+const inside = (h,y,s) => { const m=(h.a+h.b)/2, v=(y-m)/((h.b-h.a)/2+.5), u=(s-h.c)/h.w; return v*v+u*u<=1 };
+export function zoneAt(H,y,s=0){
+  if(root(y-H.pin,s-H.ps)<1.5) return 'hole'; if(Math.abs(y)<3&&Math.abs(s)<5) return 'tee'; if(y>H.oob||y<-5) return 'out';
+  const v=(y-H.pin)/(H.g+.5), u=(s-H.gs)/(H.gw+.5); if(v*v+u*u<=1) return 'green';
+  for(const h of H.haz) if(inside(h,y,s)) return h.t;
+  const e=Math.abs(s); if(e>WILD){ const k=H.edge[s<0?0:1]; return k==='trees'&&e>70?'out':k }
+  if(H.path&&s*H.path>=25&&s*H.path<=34&&y>40&&y<H.green[0]-25) return 'path';
+  return e<=FAIR&&y>=H.rough&&y<H.green[0]?'fairway':'rough';
 }
+// Is there trouble within d yards? Answers for short, long, left and right
+const close = (H,[y,s],d) => [[-1,0],[1,0],[0,-1],[0,1]].map(([a,b])=>{ for(let k=5;k<=d;k+=5) if(TROUBLE[zoneAt(H,y+a*k,s+b*k)]) return true; return false });
+// Who gets you out of this lie for free
+export const easyLie = (S,lie) => (lie==='sand'||lie==='crater')&&has(S,'sandy')?'sandy':(lie==='rough'||lie==='trees')&&has(S,'woody')?'woody':null;
+export const here = S => [S.pos,S.side];
+// Yards from the ball to the flag, to the nearest 5
+export const toFlag = S => Math.max(5,five(root(S.hole.pin-S.pos,S.hole.ps-S.side)));
 
 /* ---------- Dealing ---------- */
 export const windNow = S => { const w=at(S.winds,S.shots)*(S.hole.weather==='gale'?2:1); return has(S,'wendy')?Math.abs(w):w };
+export const crossNow = S => has(S,'wendy')?0:at(S.cross,S.shots);
 const KIND = c => isClub(c)?0:CARDS[c.id].use?2:CARDS[c.id].dead?3:1, ORDER = Object.keys(CARDS);
 const sortHand = h => h.sort((a,b)=>KIND(a)-KIND(b)||(KIND(a)?ORDER.indexOf(a.id)-ORDER.indexOf(b.id):clubYards(b)-clubYards(a))||a.u-b.u);
-const clubYards = c => CARDS[c.id].yards+(c.g||0);
+const clubYards = c => CARDS[c.id].yards;
 
 // Set up the hole in S.hole: shuffle the bag, deal a hand, set the wind
 function teeUp(S,seed,bag){
   const r=dice(seed+'-deal');
-  S.winds=Array.from({length:16},()=>pick(WINDS,r)); S.rolls=Array.from({length:24},()=>r()); S.dealSeed=seed;
-  Object.assign(S,{phase:'play',deck:shuffle(bag.map(c=>({...c})),r),pile:[],burnt:[],hand:[],sel:[],pos:0,strokes:0,shots:0,used:{},log:[],msg:null,fresh:[],gaveUp:false,result:null,turns:0,
-    flair:0,multi:0,xm:1,charge:2*count(S,'chuck'),focus:0,saved:0});
-  S.swaps=S.hole.boss==='noswap'?0:SWAPS+3*count(S,'pat'); S.held=Math.max(3,HAND+count(S,'pete')-(S.hole.boss==='short'?2:0)); fillFocus(S); deal(S);
+  S.winds=Array.from({length:16},()=>pick(WINDS,r)); S.cross=Array.from({length:16},()=>pick(CROSS,r)); S.rolls=Array.from({length:24},()=>r()); S.dealSeed=seed;
+  Object.assign(S,{phase:'play',deck:shuffle(bag.map(c=>({...c})),r),pile:[],burnt:[],hand:[],sel:[],aim:0,pos:0,side:0,dazed:0,slices:0,strokes:0,shots:0,used:{},log:[],msg:null,fresh:[],gaveUp:false,result:null,turns:0,
+    flair:0,multi:0,xm:1,charge:(S.charge||0)+2*count(S,'chuck'),focus:0,saved:0});
+  S.swaps=S.hole.boss==='noswap'?0:SWAPS+3*count(S,'pat'); S.held=Math.max(3,HAND+count(S,'pete')+count(S,'tina')-(S.hole.boss==='short'?2:0)); fillFocus(S); deal(S);
 }
-const fillFocus = S => { S.focus=Math.max(1,FOCUS+count(S,'tina')-(S.hole.boss==='tired'?1:0))+S.saved };
+const fillFocus = S => { S.focus=Math.max(1,FOCUS+2*count(S,'tina')-(S.hole.boss==='tired'?1:0)-S.dazed)+S.saved; S.dazed=0 };
 function drawCard(S){ if(!S.deck.length){S.deck=shuffle(S.pile,dice(S.dealSeed+'-again'+S.turns));S.pile=[]} return S.deck.pop() }
 function charge(S){ S.charged=S.hole.weather==='storm'&&S.hand.length?S.hand[Math.floor(at(S.rolls,S.turns)*S.hand.length)].u:null }
 // Draw back up to a full hand. A hand always has at least one club.
@@ -224,33 +277,34 @@ export function useCard(S,u){
 /* ---------- Shots ---------- */
 export const tagOf = (S,c) => { const d=CARDS[c.id]; if(d.yards) return String(yardsOf(S,c).v); return typeof d.tag==='function'?d.tag(S):d.tag };
 function yardsOf(S,c){
-  const d=CARDS[c.id], by=[], H=S?.hole, live=S?.phase==='play'; let v=d.yards+(c.g||0);
-  if(c.id==='finder') v=live?Math.min(c.up?220:160,Math.max(5,Math.abs(H.pin-S.pos))):c.up?220:160; else if(c.up&&d.art!=='wedge'&&c.id!=='loyal') v+=25;
+  const d=CARDS[c.id], by=[], H=S?.hole, live=S?.phase==='play'; let v=d.yards;
+  if(c.id==='finder') v=live?Math.min(c.up?220:160,toFlag(S)):c.up?220:160; else if(c.up&&d.art!=='wedge'&&c.id!=='loyal') v+=25;
   if((d.art==='iron'||c.id==='twin')&&has(S,'ike')){v+=40*count(S,'ike');by.push('ike')} if(c.id==='driver'&&has(S,'gus')){v=375+(c.up?25:0);by.push('gus')}
   if(live&&H.weather==='moon'&&c.id!=='finder'){v=five(v*1.5);by.push('weather')}
   return {v,by};
 }
 export const changed = (S,c) => isClub(c)?yardsOf(S,c).by.length>0:(isSlice(c)&&has(S,'bob'))||(c.id==='smash'&&has(S,'barb'));
-// Work out a shot without playing it. us = the cards in order. off = how far the swing meter missed by. real = the coin flips count
-export function plan(S,us,off=0,real=false){
+/* Work out a shot without playing it. us = the cards in order. The swing: aim = yards left or right of the flag you point it,
+   off = yards long or short, dir = how badly you pushed it left or right (-3 to 3). real = the coin flips and mishaps count */
+export function plan(S,us,{off=0,dir=0,aim=S.aim||0}={},real=false){
   const H=S.hole, wx=H.weather, cards=cardsOf(S,us), clubs=cards.filter(isClub), two=has(S,'dale')&&!S.used.dale;
   if(!cards.length) return {ok:false,why:''};
   const odd=cards.find(c=>CARDS[c.id].use||CARDS[c.id].dead); if(odd) return {ok:false,use:CARDS[odd.id].use&&cards.length===1,why:CARDS[odd.id].dead?'The yips can\'t be played.':cards.length===1?'':CARDS[odd.id].name+' gets used on its own.'};
   let left=S.focus; for(const [i,c] of cards.entries()){ left-=costOf(c); if(left<0) return {ok:false,why:'Not enough Focus for that.',left}; if(c.id==='quick'&&i===0) left+=2 }
   if(!clubs.length) return {ok:false,why:'Add a club to hit, or swap these.',left};
   if(clubs.length>(two?2:1)) return {ok:false,why:(two?'Two clubs at most.':'One club per shot.')+' Drop one, or swap these.',left};
-  const by=new Set(), parts=[], lie=zoneAt(H,S.pos), laters=[];
-  const x={S,H,cards,ids:cards.map(c=>c.id),i:0,y:0,m:0,xm:1,f:0,adds:[],played:[],last:null,boost:0,charge:S.charge,spent:0,skips:0,skipPay:0,pull:0,flips:0,orbit:0,steady:false,gimme:false,lie,paid:cards.reduce((a,c)=>a+costOf(c),0),struck:false,
+  const by=new Set(), parts=[], lie=zoneAt(H,S.pos,S.side), laters=[];
+  const x={S,H,cards,ids:cards.map(c=>c.id),i:0,y:0,m:0,xm:1,f:0,adds:[],played:[],last:null,boost:0,charge:S.charge,spent:0,skips:0,skipPay:0,pull:0,flips:0,orbit:0,bank:0,sight:0,curve:0,slices:S.slices||0,aim,steady:false,gimme:false,lie,paid:cards.reduce((a,c)=>a+costOf(c),0),struck:false,
     crew:id=>{const n=count(S,id);if(n)by.add(id);return n}, add(v,n){ if(wx==='eclipse'&&!n&&!x.steady){v=-v;by.add('weather')} x.y+=v; if(!n||n!=='quiet') parts.push({v,n:n||CARDS[x.now.id].name,k:'add'}); if(!n) x.adds.push([v]) },
-    mul(v,n){x.y*=v;parts.push({v,n:n||CARDS[x.now.id].name,k:'mul'})}, multi:v=>x.m+=v, xmulti:v=>x.xm*=v, flair:v=>x.f+=v, later:f=>laters.push(f), sliced(){x.multi(.5+.5*x.crew('lou'))},
+    mul(v,n){x.y*=v;parts.push({v,n:n||CARDS[x.now.id].name,k:'mul'})}, multi:v=>x.m+=v, xmulti:v=>x.xm*=v, flair:v=>x.f+=v, later:f=>laters.push(f), sliced(){const b=x.crew('bob');x.multi(.5+.5*x.crew('lou')+.5*b*x.slices);x.slices++;if(!b)x.bend(10)}, bend(v){x.curve+=v},
     again:c=>{const d=CARDS[c.id];if(d.yards){const v=yardsOf(S,c).v;x.y+=v;parts.push({v,n:d.name,k:'club'})}else d.do(x)}};
   const firstMod=cards.find(c=>!isClub(c));
   cards.forEach((c,i)=>{
     const d=CARDS[c.id]; let k=1; x.i=i; x.now=c;
-    if(x.boost){k+=x.boost;x.boost=0} if(S.charged===c.u){k++;x.struck=true} if(c===firstMod){ if(wx==='aurora'){k++;by.add('weather')} k+=x.crew('carl')*(c?1:0) } if(i===cards.length-1) k+=x.crew('eddie');
+    if(x.boost){k+=x.boost;x.boost=0} if(S.charged===c.u){k++;x.struck=true} if(c===firstMod){ if(wx==='aurora'){k++;by.add('weather')} k+=x.crew('carl'); x.multi(.25*count(S,'carl')) } if(i===cards.length-1) k+=x.crew('eddie');
     for(let j=0;j<k;j++){
       if(d.yards){ const w=yardsOf(S,c); w.by.forEach(b=>by.add(b)); x.y+=w.v; parts.push({v:w.v,n:d.name,k:'club'}) } else d.do(x);
-      if(c.id==='banana') x.sliced(); if(c.id==='twin') x.charge++; if(c.id==='glass') x.xmulti(1.5); if(c.id==='driver'&&has(S,'gus')) x.multi(.5); if(d.art==='iron'&&has(S,'ike')) x.flair(40); if((d.art==='wedge'||c.id==='loyal')&&has(S,'penny')) x.flair(80*x.crew('penny'));
+      if(c.id==='banana') x.sliced(); if(c.id==='twin') x.charge+=2; if(c.id==='glass') x.xmulti(2); if(c.id==='cannon') x.multi(1); if(c.id==='loyal') x.multi(.4); if(c.id==='faithful'&&c.g) x.multi(.2*c.g); if(c.id==='driver'&&has(S,'gus')) x.multi(.5); if(d.art==='iron'&&has(S,'ike')) x.multi(.4*count(S,'ike')); if((d.art==='wedge'||c.id==='loyal')&&has(S,'penny')) { x.flair(100*x.crew('penny')); x.multi(.25*count(S,'penny')) }
       if(c.up&&!d.yards&&!d.cost) x.multi(.25);
     }
     if(d.once&&has(S,'rusty')) x.multi(x.crew('rusty')); x.played.push(c); x.last=c;
@@ -259,24 +313,35 @@ export function plan(S,us,off=0,real=false){
   const team=crewOf(S), ring=(hook,...a)=>team.forEach(id=>{ const f=HOOKS[id]?.[hook]; if(f&&f(...a)!==false&&(hook!=='end'||id!=='moe'||cards.length===1)) by.add(id) });
   x.now=null; ring('end',x);
   if(!x.steady){
-    const cost=COST[lie]; if(cost){ if(has(S,'sandy')) by.add('sandy'); else x.add(-cost*(H.boss==='thick'?2:1),lie) }
+    const cost=COST[lie]; if(cost){ const pal=easyLie(S,lie); if(pal) by.add(pal); else x.add(-cost*(H.boss==='thick'?2:1),lie) }
     const w=windNow(S); if(w){ x.add(w,'wind'); if(w!==at(S.winds,S.shots)*(wx==='gale'?2:1)) by.add('wendy') }
     if(wx==='rain') x.add(-10,'rain'); if(wx==='heat') x.mul(1.1,'heat');
   }
-  if(x.flips&&real) for(let j=0;j<x.flips;j++) if(roll(S,'hero'+j)<.5) x.xmulti(3); else x.multi(-1);
+  if(x.flips&&real) for(let j=0;j<x.flips;j++) if(roll(S,'hero'+j)<.5) x.xmulti(3); else x.xmulti(.5);
   const clean=Math.min(99995,Math.max(5,five(x.y))); let y=Math.max(5,clean+off), laps=0; if(off) parts.push({v:off,n:'timing',k:'add'});
-  const carry=y; if(x.orbit&&y>=1000){ laps=Math.floor(y/1000); y=Math.max(5,y%1000); x.m+=3*laps*x.orbit }
-  const dir=S.pos<=H.pin?1:-1; let to=S.pos+dir*y, zone=zoneAt(H,to), skipAt=null, skipped=0, putts=0, free=false;
-  if(zone==='water'&&(x.skips||has(S,'skip')||wx==='snow')){ skipAt=to; const jumps=Math.max(1,x.skips); to+=dir*40; zone=zoneAt(H,to); skipped=1; if(zone!=='water'||jumps>1){ if(zone==='water'){to+=dir*40;zone=zoneAt(H,to);skipped=2} } x.m+=skipped*(x.skipPay+.5*x.crew('skip')); if(wx==='snow') by.add('weather') }
-  if(x.pull&&zone!=='out'){ const gap=H.pin-to, step=Math.sign(gap)*Math.min(Math.abs(gap),x.pull), z=zoneAt(H,to+step); if(step&&(z!=='water'||zone==='water')){to+=step;zone=z} }
-  const miss=Math.abs(to-H.pin), wet=zone==='water'||zone==='out', raw=miss, on=zone==='green'||zone==='hole';
+  const carry=y; if(x.orbit&&y>=500){ laps=Math.floor(y/500); y=Math.max(5,y%500); x.m+=2*laps*x.orbit }
+  // Where it goes. e = yards past the flag along your line, l = yards right of that line
+  const D=toFlag(S), dy=H.pin-S.pos, ds=H.ps-S.side, len=root(dy,ds), uy=len<1?1:dy/len, us1=len<1?0:ds/len, bad=levelOf(off)+Math.abs(dir);
+  let e=y-D, l=aim+x.curve+(x.ids.includes('finder')?0:sideMiss(wx==='eclipse'?-dir:dir,carry)), oops=null, hit=null;
+  const spot=()=>[Math.round(H.pin+uy*e-us1*l),Math.round(H.ps+us1*e+uy*l)];
+  if(real&&bad&&roll(S,'oops')<(Math.abs(dir)===3||levelOf(off)===3||bad>=4?.75:bad===3||has(S,'carla')?.45:0)){
+    const list=Object.keys(MISHAPS).filter(k=>!MISHAPS[k].in||MISHAPS[k].in.includes(H.world)); oops=list[Math.floor(roll(S,'which')*list.length)]; const M=MISHAPS[oops]; hit=spot();
+    if(M.luck){ e=five(e/2); l=five(l/2) } else{ e=Math.max(5-D,e+(M.y||0)); l+=(l<0?-1:l>0?1:roll(S,'way')<.5?-1:1)*(M.s||0) }
+  }
+  let to=spot(), zone=zoneAt(H,...to), skipAt=null, skipped=0, putts=0, free=false, kicked=null;
+  if(x.bank&&Math.abs(to[1])>WILD&&TROUBLE[zone]){ kicked=to; to=[to[0],Math.sign(to[1])*15]; zone=zoneAt(H,...to); x.m+=1.5*x.bank; x.banked=true }
+  if(zone==='path'){ kicked=to; to=[to[0]+(uy<0?-40:40),to[1]]; zone=zoneAt(H,...to); if(zone==='path') zone='rough' }
+  if(zone==='water'&&(x.skips||has(S,'skip')||wx==='snow')){ skipAt=to; const jumps=Math.max(1,x.skips), hop=()=>{ to=[Math.round(to[0]+uy*40),Math.round(to[1]+us1*40)]; zone=zoneAt(H,...to); if(zone==='path') zone='rough' }; hop(); skipped=1; if(zone==='water'&&jumps>1){ hop(); skipped=2 } x.m+=skipped*(x.skipPay+.5*x.crew('skip')); if(wx==='snow') by.add('weather') }
+  if(x.pull&&zone!=='out'){ const gy=H.pin-to[0], gs=H.ps-to[1], d=root(gy,gs), k=d<=x.pull?1:x.pull/d, t=[Math.round(to[0]+gy*k),Math.round(to[1]+gs*k)], z=zoneAt(H,...t); if(d&&(z!=='water'||zone==='water')){to=t;zone=z==='path'?'rough':z} }
+  const miss=Math.round(root(to[0]-H.pin,to[1]-H.ps)), wet=zone==='water'||zone==='out', raw=miss, on=zone==='green'||zone==='hole';
   if(zone==='green'){
     if(x.gimme) zone='hole'; else if(has(S,'meg')&&miss<=5){zone='hole';by.add('meg')}
     else{ const near=wx==='rain'?10:5; putts=miss<=near?1:2;
       if(putts>1&&clubs.some(c=>c.up&&(CARDS[c.id].art==='wedge'||c.id==='loyal'))) putts=1; if(putts>1&&has(S,'juan')){putts=1;by.add('juan')} }
   }
   if(wet&&has(S,'molly')&&!S.used.molly){free=true;by.add('molly')}
-  const p={ok:true,carry,clean,parts,to,zone,miss,raw,putts,skipAt,skipped,laps,dir,wet,free,two:clubs.length>1,cards,left,charge:x.charge,flips:x.flips,paid:x.paid,tricks:[]};
+  if(oops&&x.crew('carla')) x.multi(1.5*x.crew('carla'));
+  const p={ok:true,carry,clean,parts,to,zone,miss,raw,putts,skipAt,skipped,laps,dir:S.pos>H.pin?-1:1,wet,free,two:clubs.length>1,cards,left,charge:x.charge,flips:x.flips,paid:x.paid,tricks:[],aim,curve:x.curve,sight:x.sight,kicked,banked:!!x.banked,oops,hit,slices:x.slices};
   x.multi(.1*(cards.length-1)); laters.forEach(f=>f(p)); ring('land',x,p);
   if(!wet) for(const id in TRICKS) if(TRICKS[id].t(x,p)){ p.tricks.push(id); x.multi(TRICKS[id].m) }
   if(wet){ p.m=0; p.xm=1; p.f=0; p.tier=-1 }
@@ -284,22 +349,22 @@ export function plan(S,us,off=0,real=false){
   p.by=[...by]; return p;
 }
 // Play it. Changes the score, the ball, the hand and sometimes the hole
-export function play(S,us,{off=0,sec=0,late=false}={}){
-  if(S.phase!=='play') return {ok:false}; const H=S.hole, p=plan(S,us,off,true); if(!p.ok) return p;
-  const tour=S.mode==='tour'; S.moves?.push(tour?{t:'hit',u:[...us]}:{t:'hit',u:[...us],off,sec,late});
+export function play(S,us,{off=0,dir=0,aim=S.aim||0,sec=0,late=false}={}){
+  if(S.phase!=='play') return {ok:false}; const H=S.hole, p=plan(S,us,{off,dir,aim},true); if(!p.ok) return p;
+  const tour=S.mode==='tour'; S.moves?.push({t:'hit',u:[...us],aim,off,dir,...(tour?{}:{sec,late})});
   S.strokes+=p.free?0:1+(p.wet?1:0)+p.putts; S.shots++; if(p.two) S.used.dale=1; if(p.free) S.used.molly=1;
-  S.multi=r2(S.multi+p.m); S.xm=r2(S.xm*p.xm); S.flair+=p.f; S.charge=p.charge; S.saved=has(S,'zoe')?Math.min(6,Math.max(0,p.left)):0;
-  S.log.push({cards:p.cards.map(c=>c.id),carry:p.carry,zone:p.zone,putts:p.putts,free:p.free,off,sec,late,skip:p.skipped>0,tier:p.tier,m:p.m,xm:p.xm,tricks:p.tricks});
-  if(!p.wet) S.pos=p.zone==='hole'?H.pin:p.to;
+  S.multi=r2(S.multi+p.m); S.xm=r2(S.xm*p.xm); S.flair+=p.f; S.charge=p.charge; S.slices=p.slices; S.saved=has(S,'zoe')?Math.min(6,Math.max(0,p.left)):0;
+  S.log.push({cards:p.cards.map(c=>c.id),carry:p.carry,zone:p.zone,putts:p.putts,free:p.free,off,dir,sec,late,oops:p.oops,skip:p.skipped>0,tier:p.tier,m:p.m,xm:p.xm,tricks:p.tricks});
+  if(!p.wet) [S.pos,S.side]=p.zone==='hole'?[H.pin,H.ps]:p.to; S.aim=0; if(p.oops) S.dazed=MISHAPS[p.oops].focus||0;
   for(const c of p.cards){
     const d=CARDS[c.id], own=S.bag?.find(b=>b.u===c.u); if(c.id==='loyal') continue; lift(S,c.u);
-    if(c.id==='faithful'){ c.g=(c.g||0)+10; if(own) own.g=c.g } if(c.id==='glass'&&roll(S,'glass'+c.u)<.25){ p.broke=true; if(own) S.bag.splice(S.bag.indexOf(own),1); continue }
+    if(c.id==='faithful'){ c.g=(c.g||0)+1; if(own) own.g=c.g } if(c.id==='glass'&&roll(S,'glass'+c.u)<.25){ p.broke=true; if(own) S.bag.splice(S.bag.indexOf(own),1); continue }
     (d.once?S.burnt:S.pile).push(c);
   }
   const home=p.zone==='hole'||p.zone==='green';
   if(home||S.strokes>=H.par+DAILY.over){
     S.gaveUp=!home; S.phase='hole'; S.result=scoreHole(S); S.done++;
-    S.holes.push({par:H.par,strokes:S.strokes,log:S.log,home,points:S.result.total,world:H.world,weather:H.weather}); S.points=Math.min(9e15,S.points+S.result.total); S.streak=S.result.under?S.streak+1:0;
+    S.holes.push({par:H.par,strokes:S.strokes,log:S.log,home,points:S.result.total,world:H.world,weather:H.weather}); S.points=Math.min(9e15,S.points+S.result.total); S.streak=S.result.under?S.streak+1:S.result.d===0&&home&&has(S,'hank')?S.streak:0;
     if(tour) settle(S);
   } else { p.event=shake(S); fillFocus(S); deal(S) }
   return p;
@@ -308,14 +373,13 @@ export function play(S,us,{off=0,sec=0,late=false}={}){
 function shake(S){
   const H=S.hole, r=S.rolls[(S.shots*2)%24], q=S.rolls[(S.shots*2+1)%24];
   if(H.weather==='quake'){
-    const step=(r<.5?-1:1)*(q<.5?10:15), g=[H.green[0]+step,H.green[1]+step]; if(S.pos>=g[0]&&S.pos<=g[1]) return null;
-    H.haz=H.haz.filter(h=>h.b<g[0]-4||h.a>g[1]+4); H.pin+=step; H.green=g; H.oob+=step; return {t:'quake',step};
+    const step=(r<.5?-1:1)*(q<.5?10:15), g=[H.green[0]+step,H.green[1]+step]; if(root(S.pos-H.pin-step,S.side-H.ps)<H.gw+3) return null;
+    H.haz=H.haz.filter(h=>h.b<g[0]-4||h.a>g[1]+4||Math.abs(h.c-H.gs)>h.w+H.gw); H.pin+=step; H.green=g; H.oob+=step; return {t:'quake',step};
   }
   if(H.weather==='meteor'){
     const w=15+5*Math.floor(q*2), lo=S.pos+35, hi=H.green[0]-w-5; if(hi<=lo) return {t:'meteor',at:null};
-    const a=five(lo+r*(hi-lo)), b=a+w; H.haz=H.haz.filter(h=>h.t!=='crater'&&h.t!=='sand'||h.b<a||h.a>b);
-    if(H.haz.some(h=>h.t==='water'&&h.b>=a&&h.a<=b)) return {t:'meteor',at:null,splash:a};
-    H.haz.push({t:'crater',a,b}); H.haz.sort((x,y)=>x.a-y.a); return {t:'meteor',at:a+w/2};
+    const a=five(lo+r*(hi-lo)), b=a+w, c=five((q-.5)*40), cw=14+Math.floor(q*8), hits=h=>h.b>=a&&h.a<=b&&Math.abs(h.c-c)<h.w+cw; if(H.haz.some(h=>h.t==='water'&&hits(h))) return {t:'meteor',at:null,splash:[a,c]};
+    H.haz=H.haz.filter(h=>!hits(h)); H.haz.push({t:'crater',a,b,c,w:cw}); H.haz.sort((x,y)=>x.a-y.a); return {t:'meteor',at:[a+w/2,c]};
   }
   return null;
 }
@@ -331,7 +395,7 @@ export function scoreHole(S){
   if(home){
     if(WEATHER[H.weather].wild&&under) add('Beat the '+WEATHER[H.weather].name.toLowerCase(),.5);
     if(d<=0&&S.log.some(l=>l.zone==='water'||l.zone==='out')) add('Comeback',.5);
-    const pure=S.log.filter(l=>l.off===0&&!l.late).length; if(daily&&pure) add(pure>1?pure+' pure swings':'Pure swing',.25*pure);
+    const swung=S.log.filter(l=>!l.late&&!l.ahead), perfect=swung.filter(l=>l.off===0&&l.dir===0).length, shanks=swung.filter(l=>levelOf(l.off)===3||Math.abs(l.dir)===3).length; if(perfect) add(perfect>1?perfect+' perfect swings':'Perfect swing',.5*perfect); if(shanks) add(shanks>1?shanks+' shanks':'Shank',-.5*shanks);
     if(H.boss) add('Beat '+BOSSES[H.boss].name,1);
     if(under&&S.streak) add(`On a heater, ${S.streak+1} in a row`,.25*S.streak*(1+2*count(S,'hank')));
     for(const id of crewOf(S)) HOOKS[id]?.hole?.(S,v=>add(CREW[id].name,v),v=>times(CREW[id].name,v));
@@ -343,24 +407,24 @@ export function scoreHole(S){
 // What the hole would score if this shot finishes it. A shot that stays out of the hole shows what is banked so far
 export function preview(S,p){
   if(!p.ok||p.wet) return null; const home=p.zone==='green'||p.zone==='hole', n={...S,strokes:S.strokes+1+p.putts,flair:S.flair+p.f,multi:S.multi+p.m,xm:S.xm*p.xm}; if(!home) return {home,base:0,flair:n.flair,x:r2(Math.max(.5,1+n.multi)*n.xm)};
-  return {home,...scoreHole({...n,gaveUp:false,log:[...S.log,{...p,late:true,sec:0}]})};
+  return {home,...scoreHole({...n,gaveUp:false,log:[...S.log,{...p,ahead:true,sec:0}]})};
 }
 
 /* ---------- The daily: three hard holes and a bag built around one idea ---------- */
 export const THEMES = {
   slice:{name:'Slice City',crew:['bob','lou'],cards:{slice:4,hook:3,banana:1,echo:1,waggle:1}}, charge:{name:'Fully Charged',crew:['chuck','carl'],cards:{windup:4,twin:1,unload:3,coil:1,waggle:1}},
   power:{name:'Full Send',crew:['fay','gus'],cards:{rocket:2,turbo:2,orbit:2,smash:2,half:1,stinger:1}}, skip:{name:'Skipping Stones',crew:['skip','dee'],cards:{skimmer:2,juice:2,aim:1,showboat:2,top:1,back:1}},
-  precise:{name:'Dead Eye',crew:['meg','penny'],cards:{aim:2,juice:2,tap:2,top:1,back:1,showboat:1,loyal:1}}, combo:{name:'Chain Reaction',crew:['connie','tina'],cards:{quick:2,echo:2,ladder:2,walkoff:2,tip:1,top:1}},
+  precise:{name:'Dead Eye',crew:['meg','penny'],cards:{aim:2,juice:2,laser:1,tap:1,top:1,back:1,showboat:1,loyal:1}}, combo:{name:'Chain Reaction',crew:['connie','tina'],cards:{quick:2,echo:2,ladder:2,walkoff:2,tip:1,top:1}},
   purist:{name:'The Purist',crew:['moe','wendy'],cards:{stinger:2,aim:1,zen:1,faithful:2,finder:1,juice:1}}, gamble:{name:'High Rollers',crew:['lonnie','norma'],cards:{hero:3,glass:1,slam:1,gimme:1,showboat:2,juice:1}},
-  trouble:{name:'Troublemakers',crew:['sandy','dee'],cards:{showboat:2,juice:1,walkoff:1,top:1,back:1,tap:1,echo:1,turbo:1}}, encore:{name:'Encore',crew:['eddie','barb'],cards:{smash:3,echo:2,turbo:2,waggle:1,walkoff:1,back:1}}
+  trouble:{name:'Troublemakers',crew:['sandy','dee'],cards:{showboat:2,bank:1,juice:1,walkoff:1,top:1,back:1,echo:1,turbo:1}}, encore:{name:'Encore',crew:['eddie','barb'],cards:{smash:3,echo:2,turbo:2,waggle:1,walkoff:1,back:1}}
 };
 const DAILY_CLUBS = {driver:1,wood3:1,hybrid:1,iron5:2,iron7:2,iron9:1,wedge:2,lob:2,chip:1}, DAILY_BASICS = {smash:1,choke:1,half:1,nudge:1,top:1};
 const bagOf = (...sets) => { let u=0; return sets.flatMap(s=>Object.entries(s).flatMap(([id,n])=>Array.from({length:n},()=>({id,u:u++})))) };
 const starter = () => bagOf(Object.fromEntries(Object.keys(CARDS).filter(k=>CARDS[k].n).map(k=>[k,CARDS[k].n])));
 export const dayNumber = key => { const [y,m,d]=key.split('-').map(Number); return Math.max(1,Math.round((Date.UTC(y,m-1,d)-Date.UTC(2026,11,18))/864e5)+1) };
 export function dailyPlan(key){
-  const r=dice('day2-'+key), all=Object.keys(THEMES), n=dayNumber(key), theme=shuffle([...all],dice('themes'+Math.floor((n-1)/all.length)))[(n-1)%all.length];
-  const worlds=shuffle(Object.keys(WORLDS),r).slice(0,3), seen=[], order=shuffle([3,4,5],r);
+  const r=dice('day3-'+key), all=Object.keys(THEMES), n=dayNumber(key), theme=shuffle([...all],dice('themes'+Math.floor((n-1)/all.length)))[(n-1)%all.length];
+  const worlds=shuffle(Object.keys(WORLDS),r).slice(0,DAILY.holes), seen=[], order=shuffle([3,4,4,5,pick([3,4,5],r)],r);
   const holes=worlds.map((w,i)=>{ const ok=WORLDS[w].weather.filter(x=>WEATHER[x].wild&&!seen.includes(x)), weather=pick(ok.length?ok:WORLDS[w].weather,r); seen.push(weather); return {world:w,weather,par:order[i],tight:true} });
   return {n,theme,crew:THEMES[theme].crew,holes};
 }
@@ -368,25 +432,26 @@ export function newDaily(key){
   const P=dailyPlan(key), S={v:4,rv:VERSION,mode:'daily',key,n:0,done:0,crew:[...P.crew],plan:P,holes:[],points:0,streak:0,cash:0,moves:[]};
   S.bag=bagOf(DAILY_CLUBS,DAILY_BASICS,THEMES[P.theme].cards); dailyHole(S); return S;
 }
-function dailyHole(S){ const h=S.plan.holes[S.n], seed='d2-'+S.key+'-'+S.n; S.hole=genHole(dice(seed),h.par,h); teeUp(S,seed,S.bag) }
+function dailyHole(S){ const h=S.plan.holes[S.n], seed='d3-'+S.key+'-'+S.n; S.hole=genHole(dice(seed),h.par,h); teeUp(S,seed,S.bag) }
 export function nextDaily(S){ S.n++; if(S.n>=DAILY.holes) S.phase='over'; else dailyHole(S) }
 export const toPar = S => S.holes.reduce((a,h)=>a+h.strokes-h.par,0);
 // How your round compares with the house pro
 export const RANKS = [[0,'Weekend hacker'],[.3,'Club member'],[.6,'Low handicap'],[1,'Beat the house'],[2,'Tour pro'],[4,'Legend'],[8,'One in a million']];
 export const rankOf = (points,house) => RANKS.filter(r=>points>=r[0]*house).at(-1)[1];
 
+const swingOk = m => [-20,-10,-5,0,5,10,20].includes(m.off)&&[-3,-2,-1,0,1,2,3].includes(m.dir)&&AIMS.includes(m.aim);
 // One shot, swap or used card from a saved list of moves. Throws if it wasn't possible.
 function step(S,m,opt){
-  const us=m.t==='use'?[m.u]:m.u; if(S.phase!=='play'||!Array.isArray(us)||!us.length||new Set(us).size!==us.length||us.some(u=>!S.hand.some(c=>c.u===u))) throw Error('card not in hand');
+  const us=m.t==='use'?[m.u]:m.u; if(S.phase!=='play'||!Array.isArray(us)||!us.length||new Set(us).size!==us.length||us.some(u=>!S.hand.some(c=>c.u===u))) throw Error('card not in hand'); if(m.t==='hit'&&!swingOk(m)) throw Error('bad swing');
   if(!(m.t==='swap'?swap(S,us):m.t==='use'?useCard(S,m.u):play(S,us,opt).ok)) throw Error('not possible');
 }
 const PLAYS = ['hit','swap','use'];
 // Replays a finished daily from its moves. The score server uses this so nobody can make up a score.
 export function replay(key,moves){
-  if(!Array.isArray(moves)||moves.length>200) throw Error('bad moves'); const S=newDaily(key);
+  if(!Array.isArray(moves)||moves.length>400) throw Error('bad moves'); const S=newDaily(key);
   for(const m of moves){
     if(S.phase==='hole') nextDaily(S); if(S.phase!=='play'||!PLAYS.includes(m.t)) throw Error('round already over');
-    if(m.t==='hit'&&(![-20,-10,-5,0,5,10,20].includes(m.off)||!(m.sec>=0&&m.sec<=DAILY.clock))) throw Error('bad swing'); step(S,m,m);
+    if(m.t==='hit'&&!(m.sec>=0&&m.sec<=DAILY.clock)) throw Error('bad swing'); step(S,m,m);
   }
   if(S.phase==='hole') nextDaily(S); if(S.phase!=='over') throw Error('round not finished'); return S;
 }
@@ -422,14 +487,18 @@ export function cardOffer(S,n,salt='',good=0){
 export const openNodes = S => S.row<0 ? [0,1,2] : S.map.rows[S.row][S.lane].next;
 // The score you have to beat on a hole
 export function cutFor(S,node){ const v=TOUR.cut*TOUR.grow**S.done*(node.type==='elite'?1.4:node.type==='boss'?1.8:1), k=10**Math.max(1,Math.floor(Math.log10(v))-1); return Math.round(v/k)*k }
+// Builds the hole for the stop you are on and deals the first hand
+export function setup(S){
+  const node=S.node;
+  const r=dice(tag(S)+'-hole'), tough=node.type==='elite'; S.cut=cutFor(S,node);
+  S.hole=genHole(r,pick(node.type==='boss'?[4,5]:[4,4,3,5],r),{stretch:1+TOUR.stretch*S.done+(tough?.1:0),boss:node.boss??(tough?pick(['thick','tiny','tired'],r):null),world:S.map.world,weather:node.weather,tight:S.act>1});
+  teeUp(S,tag(S),S.bag);
+}
 export function enterNode(S,l){
   if(S.phase!=='map'||!openNodes(S).includes(l)) return false;
   S.row++; S.lane=l; S.path.push(l); const node=S.node=S.map.rows[S.row][l];
-  if(['hole','elite','boss'].includes(node.type)){
-    const r=dice(tag(S)+'-hole'), tough=node.type==='elite'; S.cut=cutFor(S,node);
-    S.hole=genHole(r,pick(node.type==='boss'?[4,5]:[4,4,3,5],r),{stretch:1+TOUR.stretch*S.done+(tough?.1:0),boss:node.boss??(tough?pick(['thick','tiny','tired'],r):null),world:S.map.world,weather:node.weather,tight:S.act>1});
-    teeUp(S,tag(S),S.bag);
-  } else if(node.type==='shop') openShop(S); else if(node.type==='rest') S.phase='rest';
+  if(['hole','elite','boss'].includes(node.type)) setup(S);
+  else if(node.type==='shop') openShop(S); else if(node.type==='rest') S.phase='rest';
   else { const r=dice(tag(S)+'-event'); S.event=pick(Object.keys(EVENTS).filter(k=>!EVENTS[k].ok||EVENTS[k].ok(S)),r); S.roll=r(); S.phase='event' }
   return true;
 }
@@ -483,7 +552,7 @@ function doAct(S,a){
 export function replayTour(seed,moves){
   if(typeof seed!=='string'||seed.length>60||!Array.isArray(moves)||moves.length>8000) throw Error('bad run');
   const S=newTour(seed); S.moves=undefined;
-  for(const m of moves){ if(S.phase==='over') throw Error('run already over'); if(PLAYS.includes(m.t)) step(S,m,{}); else if(!act(S,m)) throw Error('not allowed: '+m.t) }
+  for(const m of moves){ if(S.phase==='over') throw Error('run already over'); if(PLAYS.includes(m.t)) step(S,m,{aim:m.aim,off:m.off,dir:m.dir}); else if(!act(S,m)) throw Error('not allowed: '+m.t) }
   if(S.phase!=='over') throw Error('run not finished'); return S;
 }
 
@@ -520,19 +589,27 @@ export const EVENTS = {
 /* ---------- The house pro: plays the same daily so you have a score to chase ---------- */
 const orders = (n,max) => { const out=[]; const go=a=>{ if(a.length) out.push(a); if(a.length<max) for(let i=0;i<n;i++) if(!a.includes(i)) go([...a,i]) }; go([]); return out };
 const ORDERS = {};
-const ahead = (H,p) => { if(p.zone==='hole') return 0; if(p.zone==='green') return 0; const d=p.miss; return 1.4+1.1*Math.max(0,Math.ceil((d-260)/230))+(COST[p.zone]?.25:0)+(d<25?.2:0) };
+const ahead = (H,p) => { if(p.zone==='hole') return 0; if(p.zone==='green') return 0; const d=p.miss; return 1.4+1.1*Math.max(0,Math.ceil((d-260)/230))+(p.zone==='trees'?.5:COST[p.zone]?.25:0)+(d<25?.2:0) };
 // Every way to play this hand, best first. v = about what the hole will be worth
 export function ideas(S,max=3){
-  const n=Math.min(S.hand.length,7), list=ORDERS[n+'/'+max]??=orders(n,max), out=[];
+  const n=Math.min(S.hand.length,7), list=ORDERS[n+'/'+max]??=orders(n,max), out=[], far=1.4+1.1*Math.max(0,Math.ceil((toFlag(S)-260)/230)), good=p=>p.zone==='green'||p.zone==='hole'||p.zone==='fairway';
+  const worth=p=>{ const s=S.strokes+(p.free?0:1+(p.wet?1:0)+p.putts), e=p.wet?far:ahead(S.hole,p), end=s+e, lo=Math.floor(end), base=basePoints(lo,S.hole.par)*(1-(end-lo))+basePoints(lo+1,S.hole.par)*(end-lo), more=e?.5*e:0;
+    return (base+S.flair+p.f+(e?50:0)+1)*Math.max(.5,1+S.multi+p.m+more)*S.xm*p.xm*(p.flips?1.35:1)*(p.wet?.4:1)*.5**Math.max(0,end-S.hole.par) };
   for(const o of list){
-    const p=plan(S,o.map(i=>S.hand[i].u)); if(!p.ok) continue; const s=S.strokes+(p.free?0:1+(p.wet?1:0)+p.putts), e=p.wet?1.4+1.1*Math.max(0,Math.ceil((Math.abs(S.hole.pin-S.pos)-260)/230)):ahead(S.hole,p), end=s+e;
-    const lo=Math.floor(end), base=basePoints(lo,S.hole.par)*(1-(end-lo))+basePoints(lo+1,S.hole.par)*(end-lo), more=e?.5*e:0;
-    out.push({u:o.map(i=>S.hand[i].u),p,v:(base+S.flair+p.f+(e?50:0)+1)*Math.max(.5,1+S.multi+p.m+more)*S.xm*p.xm*(p.flips?.9:1)*(p.wet?.4:1)*.5**Math.max(0,end-S.hole.par)});
+    const u=o.map(i=>S.hand[i].u); let p=plan(S,u,{aim:0}); if(!p.ok) continue; let v=worth(p);
+    // Line it up: undo any bend first, then look either side if that still finds trouble
+    const line=Math.max(-20,Math.min(20,-p.curve)), tries=p.curve?[line]:[]; if(!good(p)) for(const a of AIMS) if(a&&a!==line) tries.push(a);
+    for(const aim of tries){ const q=plan(S,u,{aim}), w=worth(q); if(w>v){p=q;v=w} if(good(p)&&!p.curve) break }
+    out.push({u,p,v,aim:p.aim});
   }
   return out.sort((a,b)=>b.v-a.v);
 }
+// The house pro is good, not perfect: same swings for everybody
 export function houseScore(key){
-  const S=newDaily(key); S.moves=undefined;
-  while(S.phase!=='over'){ if(S.phase==='hole'){nextDaily(S);continue} const u=S.hand.find(c=>CARDS[c.id].use&&c.id!=='dance'&&costOf(c)<=Math.max(0,S.focus-2)); if(u&&useCard(S,u.u)) continue; const a=ideas(S,3); play(S,a[0].u,{off:0,sec:10}) }
+  const S=newDaily(key), r=dice('house-'+key), tap=()=>{const v=r();return v<.5?0:v<.9?1:2}; S.moves=undefined;
+  while(S.phase!=='over'){
+    if(S.phase==='hole'){nextDaily(S);continue} const u=S.hand.find(c=>CARDS[c.id].use&&c.id!=='dance'&&costOf(c)<=Math.max(0,S.focus-2)); if(u&&useCard(S,u.u)) continue;
+    const a=ideas(S,3)[0], sign=()=>r()<.5?-1:1; play(S,a.u,{aim:a.aim,off:sign()*[0,5,10][tap()],dir:sign()*tap(),sec:10});
+  }
   return S.points;
 }

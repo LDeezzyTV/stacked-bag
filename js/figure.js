@@ -45,6 +45,7 @@ export const LOOK={
   lonnie:['#d9a15f','#e3a878','#7a4a2a','#33566e','cowboy','#20242b','short','#8c8c94','shades','plaid','#e9d9a8','','#2f6fa8'], penny:['#c9824a','#f5c9a8','#c9824a','#ffffff','flat','#c9824a','long','#d9572f','oh','dots','#fff0d8','','#3c7d4f'],
   fay:['#ff4f3d','#6e4327','#ff4f3d','#ffffff','band','#ffffff','blown','#17100b','grin','racer','#ffffff','','#5b3a1e'], rusty:['#9a5a34','#f2bd96','#b5622c','#5b3a22','flat','#5b3a22','short','#c9502f','beard','pockets','#7a3a16','','#3c7d4f'],
   tim:['#7a3fb0','#f5c9a8','#b5ec6a','#7a3fb0','beanie','#7a3fb0','short','#f0b92f','oh','stripe','#7a3fb0','','#2f6fa8'], hal:['#6a7a3a','#c98a5a','#6a7a3a','#8a6a45','bucket','#8a6a45','short','#2a1a12','stache','pockets','#4c5a26','pack','#5b3a1e'],
+  woody:['#2f6a45','#e3a878','#a8321f','#3a4a2c','beanie','#2f6a45','short','#7a3f1c','beard','plaid','#20242b','pack','#3c7d4f'], stella:['#3a4f9a','#8a5432','#f4f0ea','#3a4f9a','visor','#3a4f9a','bun','#17100b','grin','check','#8fa4e8','','#3a2416'], carla:['#7a1f8a','#f5c9a8','#20242b','#ff4f3d','','','spike','#ff2f9a','oh','flame','#ff7a1a','chain','#3c7d4f'],
   ben:['#1c2b4a','#f2bd96','#1c2b4a','#1c2b4a','top','#1c2b4a','short','#dcdcdc','stache','pin','#c9d3e8','tie:#e0a81e','#2f6fa8'], uma:['#f4f0ea','#f7e4d6','#ffffff','#20242b','flat','#d93a22','short','#17100b','oh','stripe','#20242b','scarf:#d93a22','#3a2416']
 };
 
