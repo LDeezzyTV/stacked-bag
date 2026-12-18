@@ -247,7 +247,7 @@ const sortHand = h => h.sort((a,b)=>KIND(a)-KIND(b)||(KIND(a)?ORDER.indexOf(a.id
 const clubYards = c => CARDS[c.id].yards;
 
 // Set up the hole in S.hole: shuffle the bag, deal a hand, set the wind
-function teeUp(S,seed,bag){
+export function teeUp(S,seed,bag){
   const r=dice(seed+'-deal');
   S.winds=Array.from({length:16},()=>pick(WINDS,r)); S.cross=Array.from({length:16},()=>pick(CROSS,r)); S.rolls=Array.from({length:24},()=>r()); S.dealSeed=seed;
   Object.assign(S,{phase:'play',deck:shuffle(bag.map(c=>({...c})),r),pile:[],burnt:[],hand:[],sel:[],aim:0,pos:0,side:0,dazed:0,slices:0,strokes:0,shots:0,used:{},log:[],msg:null,fresh:[],gaveUp:false,result:null,turns:0,
@@ -354,7 +354,7 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0,force}={},real=false){
   const D=toFlag(S), dy=H.pin-S.pos, ds=H.ps-S.side, len=root(dy,ds), uy=len<1?1:dy/len, us1=len<1?0:ds/len, bad=levelOf(off)+Math.abs(dir);
   let e=y-D, l=aim+x.curve+(x.ids.includes('finder')?0:sideMiss(wx==='eclipse'?-dir:dir,carry,touchy(S))), oops=null, hit=null;
   const spot=()=>[Math.round(H.pin+uy*e-us1*l),Math.round(H.ps+us1*e+uy*l)];
-  if(real&&bad&&roll(S,'oops')<(Math.abs(dir)===3||levelOf(off)===3||bad>=4?.75:bad===3||has(S,'carla')?.45:0)){
+  if(real&&bad&&!S.plain&&roll(S,'oops')<(Math.abs(dir)===3||levelOf(off)===3||bad>=4?.75:bad===3||has(S,'carla')?.45:0)){
     const list=Object.keys(MISHAPS).filter(k=>!MISHAPS[k].in||MISHAPS[k].in.includes(H.world)); oops=list[Math.floor(roll(S,'which')*list.length)]; const M=MISHAPS[oops]; hit=spot();
     if(M.luck){ e=five(e/2); l=five(l/2) } else{ e=Math.max(5-D,e+(M.y||0)); l+=(l<0?-1:l>0?1:roll(S,'way')<.5?-1:1)*(M.s||0) }
   }
@@ -372,10 +372,11 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0,force}={},real=false){
   if(wet&&has(S,'molly')&&!S.used.molly){free=true;by.add('molly')}
   if(oops&&x.crew('carla')) x.multi(1.5*x.crew('carla'),CREW.carla.name);
   const p={ok:true,carry,clean,parts,to,zone,miss,raw,putts,skipAt,skipped,laps,dir:S.pos>H.pin?-1:1,wet,free,two:clubs.length>1,cards,left,charge:x.charge,flips:x.flips,dice:x.dice,rolls:x.rolls+x.flips,paid:x.paid,tricks:[],aim,curve:x.curve,sight:x.sight,kicked,banked:!!x.banked,oops,hit,slices:x.slices};
-  x.multi(.1*(cards.length-1),cards.length+' cards'); x.src='Juice'; laters.forEach(f=>f(p)); ring('land',x,p);
-  if(!wet) for(const id in TRICKS) if(TRICKS[id].t(x,p)){ p.tricks.push(id); x.multi(TRICKS[id].m,TRICKS[id].name) }
+  if(!S.plain) x.multi(.1*(cards.length-1),cards.length+' cards');   // S.plain = a rookie round, see rookie.js
+  x.src='Juice'; laters.forEach(f=>f(p)); ring('land',x,p);
+  if(!wet&&!S.plain) for(const id in TRICKS) if(TRICKS[id].t(x,p)){ p.tricks.push(id); x.multi(TRICKS[id].m,TRICKS[id].name) }
   if(wet){ p.m=0; p.xm=1; p.f=0; p.tier=-1 }
-  else{ p.m=r2(x.m); p.xm=r2(x.xm); const got=x.m+(x.xm-1)*2; p.tier=0; TIERS.forEach((t,i)=>{if(got>=t.need)p.tier=i}); p.f=x.f+TIERS[p.tier].flair+(zone==='hole'?150:on?(miss<=5?60:30):zone==='fairway'?10:0) }
+  else{ p.m=r2(x.m); p.xm=r2(x.xm); const got=x.m+(x.xm-1)*2; p.tier=0; if(!S.plain) TIERS.forEach((t,i)=>{if(got>=t.need)p.tier=i}); p.f=x.f+TIERS[p.tier].flair+(zone==='hole'?150:on?(miss<=5?60:30):zone==='fairway'?10:0) }
   // Add up the pieces that share a name: [name, amount, 'x' if it multiplies]
   p.from=[]; if(!wet) for(const [n,v,k] of x.from){ const was=p.from.find(f=>f[0]===n&&f[2]===k); if(was) was[1]=r2(k?was[1]*v:was[1]+v); else p.from.push([n,r2(v),k]) }
   p.by=[...by]; return p;

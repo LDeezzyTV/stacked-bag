@@ -102,3 +102,39 @@ revoke all on public.passes from anon, authenticated;
 grant select on public.passes to authenticated;
 grant all on public.passes to service_role;
 create policy "players see their own pass" on public.passes for select to authenticated using ((select auth.uid()) = user_id);
+
+-- How far new visitors get. Only daily totals: no ids, no names, no addresses, nothing about anyone.
+create table public.steps (
+  day  date   not null,                       -- the day they first showed up
+  door text   not null check (door in ('site','link')),   -- link = came from a party invite
+  step text   not null check (step in ('land','start','h1','h2','h3','back')),
+  n    bigint not null default 0,
+  primary key (day, door, step)
+);
+alter table public.steps enable row level security;
+revoke all on public.steps from anon, authenticated;
+grant all on public.steps to service_role;
+-- Who runs the game. Only they can see the totals.
+create table public.owners (user_id uuid primary key references auth.users (id) on delete cascade);
+alter table public.owners enable row level security;
+revoke all on public.owners from anon, authenticated;
+grant all on public.owners to service_role;
+insert into public.owners (user_id) select user_id from public.passes where payment = 'owner';   -- give yourself an owner pass first
+
+-- Anyone can add 1 to a total for the last few days. That is all this can do.
+create function public.count_step(p_step text, p_day date, p_door text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_step is null or p_step not in ('land','start','h1','h2','h3','back') or p_door is null or p_door not in ('site','link')
+     or p_day is null or p_day < current_date - 3 or p_day > current_date + 1 then return; end if;
+  insert into public.steps as s (day, door, step, n) values (p_day, p_door, p_step, 1) on conflict (day, door, step) do update set n = s.n + 1;
+end $$;
+-- The totals, or null for anybody who doesn't run the game.
+create function public.step_counts(p_days integer default 30) returns json
+language sql stable security definer set search_path = '' as $$
+  select case when exists (select 1 from public.owners o where o.user_id = (select auth.uid()))
+    then (select coalesce(json_agg(json_build_object('day', s.day, 'door', s.door, 'step', s.step, 'n', s.n) order by s.day), '[]'::json) from public.steps s where s.day > current_date - least(greatest(coalesce(p_days, 30), 1), 400)) end
+$$;
+revoke execute on function public.count_step(text, date, text), public.step_counts(integer) from public, anon, authenticated;
+grant execute on function public.count_step(text, date, text) to anon, authenticated;
+grant execute on function public.step_counts(integer) to authenticated;
