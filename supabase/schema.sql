@@ -182,3 +182,24 @@ begin
 end $$;
 revoke execute on function public.pin_stats(date, text), public.pin_shot(date, text, real, real, real, text) from public;
 grant execute on function public.pin_stats(date, text), public.pin_shot(date, text, real, real, real, text) to anon, authenticated;
+
+-- Heat (2026-12-18). A run's Heat is in its seed (tour3-...-h3), read the same way rules.js reads it, so the database fills it in
+alter table public.tours add column if not exists heat integer not null default 0 check (heat between 0 and 8);
+create or replace function public.tour_heat_from_seed() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.heat := case when new.seed like 'tour3-%' then least(8, coalesce(substring(new.seed from '-h(\d)$')::int, 0)) else 0 end;
+  return new;
+end $$;
+revoke execute on function public.tour_heat_from_seed() from public, anon, authenticated;
+create trigger tours_heat before insert or update of seed on public.tours for each row execute function public.tour_heat_from_seed();
+-- tour_board with each player's Heat. The app falls back to tour_board if this is missing
+create or replace function public.tour_board_heat()
+returns table (place bigint, name text, face text, points bigint, holes integer, courses integer, me boolean, heat integer)
+language sql stable security invoker set search_path = '' as $$
+  with t as (select distinct on (x.user_id) x.user_id, x.points, x.holes, x.courses, x.heat from public.tours x where x.version = (select max(version) from public.tours) order by x.user_id, x.points desc),
+       r as (select rank() over (order by t.points desc) as place, p.name, p.face, t.points, t.holes, t.courses, t.heat, t.user_id = (select auth.uid()) as me from t join public.profiles p on p.id = t.user_id)
+  select r.place, r.name, r.face, r.points, r.holes, r.courses, coalesce(r.me, false), r.heat from r where r.place <= 50 or r.me order by r.place, r.name limit 60
+$$;
+revoke execute on function public.tour_board_heat() from public;
+grant execute on function public.tour_board_heat() to anon, authenticated;
