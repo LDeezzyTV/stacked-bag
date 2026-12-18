@@ -1,5 +1,5 @@
 // Accounts, saved progress and leaderboards. The key below is the public one and is meant to be seen.
-export const SITE={ api:'https://bcjxkpurktjrbzepuikb.supabase.co', key:'sb_publishable_-P700T0RyDXUNqvUxmGOSA_9Hv2ZF6S', url:'https://ldeezzytv.github.io/stacked-bag/',
+export const SITE={ api:'https://bcjxkpurktjrbzepuikb.supabase.co', key:'sb_publishable_-P700T0RyDXUNqvUxmGOSA_9Hv2ZF6S', url:'https://stackedbag.app/',
   pass:'' };   // the Stripe payment link for the Club Pass. While this is empty the whole Tour is free
 // Accounts and parties work on any address the site is hosted at. The copy for game portals leaves them out.
 export const live=()=>!document.documentElement.dataset.portal;

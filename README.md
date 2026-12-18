@@ -102,3 +102,6 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 - `pin_score()` in the database must match `scoreOf()` in `pin.js`.
 - The shot isn't replayed on a server, so a determined cheater could post a fake distance. Delete odd rows by hand if that happens.
 - Shared scores end with `?vs=p<number>.<score × 100>.<name>`, and daily scores with `?vs=<number>.<points>.<name>`.
+
+## The address
+The game lives at https://stackedbag.app. The domain is registered at Cloudflare, and its DNS points at GitHub Pages (four A records for `@` and a `www` CNAME to `ldeezzytv.github.io`, all grey cloud / DNS only). The `CNAME` file in this repo tells GitHub Pages to serve it there, and the old github.io address redirects. `SITE.url` in `js/online.js` must match, or player counts stop.
