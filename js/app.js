@@ -449,24 +449,24 @@ function pinScreen(){
   if(m) return pinResult();
   stage.overCam(); stage.showAim([0,0],{to:[H.pin,H.ps],carry:len,zone:'green'}); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:'<b>One swing.</b> Closest to the pin wins.'}<br><span class="dim">Stop the needle dead center, twice. 100 is a hole in one.</span></p><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" style="width:100%">Swing!</button>`);
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:'<b>One swing.</b> Closest to the pin wins.'}<br><span class="dim">Tap anywhere to stop the needle dead center, twice. 100 is a hole in one.</span></p><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" style="width:100%">Swing!</button>`);
   pinSwing();
 }
 // The needle runs at a steady speed, and where you stopped it is measured to the millisecond
 async function pinSwing(){
   const one=el=>new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
     const at=t=>{ const f=((t-t0)/Pin.SWEEP)%2; return f<1?f:2-f }, paint=t=>needle.style.transform=`translateX(${at(t)*wide}px)`;
-    const end=e=>{ e?.preventDefault?.(); if(over) return; const t=performance.now(); if(t-t0<120) return; over=true; removeEventListener('keydown',key); $('swing')?.removeEventListener('pointerdown',end); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); sfx.tap(); done(d) };
-    const key=e=>{ if(e.code==='Space'||e.code==='Enter') end(e) }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',end);
-    const go=t=>{ if(over||!needle.isConnected) return; paint(t); requestAnimationFrame(go) }; requestAnimationFrame(go) });
+    const end=e=>{ if(e?.target?.closest?.('#side,#sheet,#toast')) return; e?.preventDefault?.(); if(over) return; const t=performance.now(); if(t-t0<120) return; over=true; navigator.vibrate?.(12); removeEventListener('keydown',key); removeEventListener('pointerdown',end); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); sfx.tap(); done(d) };
+    const key=e=>{ if(e.code==='Space'||e.code==='Enter') end(e) }; addEventListener('keydown',key); addEventListener('pointerdown',end);   // anywhere on the screen counts, so a thumb never misses the button
+    const go=t=>{ if(over||!needle.isConnected){ removeEventListener('pointerdown',end); removeEventListener('keydown',key); return } paint(t); requestAnimationFrame(go) }; requestAnimationFrame(go) });
   const a=await one($('m0')); if(!$('swing')) return; $('swing').textContent='Again!'; const b=await one($('m1')); if(S?.mode!=='pin') return;
   const k=S.key, H=S.hole, r=Pin.shot(H,a,b); D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; keep(); Count.step('start');
   busy=true; stage.hideAim(); panel.classList.add('away'); fit(); setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(.6); sfx.hit(.6); stage.burst([0,0],'grass',8);
   await stage.flyBall([0,0],r.at,r.carry,{slow:r.ft<6});
   if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(r.at,'grass',12) }
   stage.holeCam(); await wait(calm?0:500);
-  if(r.score===100){ await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600) }
-  else if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!',Pin.feet(r.ft),'shout t4',1800) } else if(r.ft<10){ sfx.pure(); toast('Close!',Pin.feet(r.ft),'shout t2',1400) }
+  if(r.score===100){ await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
+  else if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!',Pin.feet(r.ft),'shout t4',1800); navigator.vibrate?.([30,30,30]) } else if(r.ft<10){ sfx.pure(); toast('Close!',Pin.feet(r.ft),'shout t2',1400) }
   Count.hole(); await wait(calm?0:900); busy=false; panel.classList.remove('away'); render();
 }
 function pinResult(){
