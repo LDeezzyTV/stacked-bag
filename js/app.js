@@ -129,7 +129,7 @@ function home(){
 function intro(){
   const H=S.hole, W=WEATHER[H.weather], daily=S.mode==='daily'; holeHead();
   const fresh=shown!==JSON.stringify(H); setScene(H); stage.tee(S.pos,{cut:fresh}); stage.hideAim(); stage.overCam();
-  if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p class="dim">Today's bag is built around these two.</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it</button></div>`);
+  if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p class="dim">${S.party?'Everyone\'s':'Today\'s'} bag is built around these two.</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it<i id="teein"></i></button></div>`);
   const boss=S.node?.type==='boss', tough=S.node?.type==='elite';
   put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${holesOf()}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
     <div class="stack">${S.cut?`<div class="cut"><span>Beat</span><b>${num(S.cut)}</b><span>points or you lose ${boss?'2 balls':'a ball'}. Score under half that and you lose ${boss?4:2}.</span></div>`:''}
@@ -203,13 +203,13 @@ function strip(p,fog){
   h+=oval({a:H.green[0],b:H.green[1],c:H.gs,w:H.gw},C.green)+H.haz.map(z=>oval(z,C[z.t])).join('')+'</g>';
   const bx=X(S.pos), by=Y(S.side), fx=X(H.pin), fy=Y(H.ps);
   if(p&&!fog){ const q=p.skipAt||p.kicked||p.to, tx=X(p.to[0]), ty=Y(p.to[1]), bad=p.wet?'#ff5a44':'#ffe27a'; h+=`<path d="M${bx} ${by}Q${(bx+X(q[0]))/2} ${(by+Y(q[1]))/2-(p.curve?p.curve*ky*.9:0)} ${X(q[0])} ${Y(q[1])}${q!==p.to?`L${tx} ${ty}`:''}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/><ellipse cx="${tx}" cy="${ty}" rx="${Math.max(4,10*kx)}" ry="${Math.max(4,Math.abs(R.sideMiss(2,p.carry))*ky)}" fill="${bad}33" stroke="${bad}" stroke-width="1.500"/><circle cx="${tx}" cy="${ty}" r="3" fill="${bad}" stroke="#10241b" stroke-width="1"/>` }
-  h+=`<path d="M${fx} ${fy}v-17" stroke="#fff" stroke-width="2"/><path d="M${fx} ${fy-17}l10 3.800-10 3.800Z" fill="#ff4f3d"/><circle cx="${bx}" cy="${by}" r="5.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
+  h+=`<path d="M${fx} ${fy}v-17" stroke="#fff" stroke-width="2"/><path d="M${fx} ${fy-17}l10 3.800-10 3.800Z" fill="#ff4f3d"/><circle class="own" cx="${bx}" cy="${by}" r="5.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
   // Distances along your line
   const back=S.pos>H.pin, on=z=>{ const t=((z.a+z.b)/2-S.pos)/(H.pin-S.pos||1), s=S.side+(H.ps-S.side)*Math.min(1.2,t)+S.aim*Math.min(1,t); return Math.abs(z.c-s)<z.w }, t=H.haz.filter(z=>(back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos)&&on(z)).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${far(S.pos-z.b)}–${far(S.pos-z.a)}`:`${Math.max(0,far(z.a-S.pos))}–${far(z.b-S.pos)}`,c:N[z.t]})); t.push({x:fx,s:String(R.toFlag(S)),c:'#fff'});
   t.sort((a,b)=>a.x-b.x).forEach(o=>o.w=o.s.length*7.7+9); for(let i=1;i<t.length;i++) t[i].x=Math.max(t[i].x,t[i-1].x+(t[i].w+t[i-1].w)/2); for(let i=t.length-1,m=w;i>=0;i--){t[i].x=Math.min(t[i].x,m-t[i].w/2);m=t[i].x-t[i].w/2}
   if(t[0].x-t[0].w/2<0){ const keep=t.filter(o=>o.c==='#fff'||o.c===C.water); t.length=0; t.push(...keep.slice(-5)) }
   stripAt={X,Y};
-  el.innerHTML=h+t.map(o=>`<text x="${Math.max(o.w/2,o.x)}" y="${hgt+15}" text-anchor="middle" fill="${o.c}">${o.s}</text>`).join('');
+  el.innerHTML=h+t.map(o=>`<text x="${Math.max(o.w/2,o.x)}" y="${hgt+15}" text-anchor="middle" fill="${o.c}">${o.s}</text>`).join(''); if(Party.code) dotRivals();
 }
 
 /* ---------- The daily shot clock ---------- */
@@ -404,12 +404,13 @@ const waiting=out=>out.length?`Waiting on ${esc(listOf(out.slice(0,4).map(p=>p.m
 // The little scoreboard under your caddies, everyone's ball on the course, and who just did what
 const ranked=()=>inRound().sort((a,b)=>b.pts-a.pts||a.par-b.par);
 function drawRoom(){
-  const r=Party.room, on=r?.phase==='play'&&S?.party&&!S.wait; if(!on){ $('room').innerHTML=''; stage.setRivals?.([]); return }
+  const r=Party.room, on=r?.phase==='play'&&S?.party&&!S.wait; if(!on){ nearby=[]; $('room').innerHTML=''; stage.setRivals?.([]); return }
   const a=ranked(), top=a.slice(0,4), me=a.find(p=>p.me); if(a.length<2){ $('room').innerHTML='' } else { if(me&&!top.includes(me)) top[3]=me; $('room').innerHTML=top.map(p=>`<span class="${p.me?'me':''}" style="--c:${p.color}">${face(p.face)}<b>${num(p.pts)}</b><i>${p.n>r.hole||p.st==='in'?'in':p.st==='tee'?'tee':p.out+'y'}</i></span>`).join('') }
   const near=a.filter(p=>!p.me&&p.n===S.n&&p.st==='play'); stage.setRivals?.(near.map(p=>({id:p.id,hole:p.n,at:p.pos,color:p.color}))); dotRivals(near);
 }
 let stripAt=null;
-function dotRivals(a){ const el=$('strip'); if(!el||!stripAt) return; el.querySelector('.rv')?.remove(); if(a.length) el.insertAdjacentHTML('beforeend',`<g class="rv">${a.map(p=>`<circle cx="${stripAt.X(p.pos[0])}" cy="${stripAt.Y(p.pos[1])}" r="4.5" fill="${p.color}" stroke="#10241b" stroke-width="1.500"/>`).join('')}</g>`) }
+let nearby=[];
+function dotRivals(a=nearby){ nearby=a; const el=$('strip'), own=el?.querySelector('.own'); if(!own) return; el.querySelector('.rv')?.remove(); if(a.length) own.insertAdjacentHTML('beforebegin',`<g class="rv">${a.map(p=>`<circle cx="${stripAt.X(p.pos[0])}" cy="${stripAt.Y(p.pos[1])}" r="4.5" fill="${p.color}" stroke="#10241b" stroke-width="1.500"/>`).join('')}</g>`) }
 let feedLines=[];
 function feed(text,p){ const l={id:rnd(1e9)}; feedLines=[...feedLines.slice(-2),l]; $('feed').insertAdjacentHTML('beforeend',`<span id="f${l.id}" style="--c:${p?.color||'#fff'}">${p?`<b>${esc(p.me?'You':p.name)}</b> `:''}${esc(text)}</span>`); while($('feed').children.length>(S?.teed&&!S.wait?2:3)) $('feed').firstChild.remove(); setTimeout(()=>$('f'+l.id)?.remove(),4500) }
 const yells=()=>`<div class="yells" role="group" aria-label="Send a reaction">${YELLS.map((e,i)=>`<button data-do="yell" data-k="${i}" aria-label="Send ${e}">${e}</button>`).join('')}</div>`;
