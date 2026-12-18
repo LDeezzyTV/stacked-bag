@@ -90,3 +90,15 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 revoke execute on function public.daily_board(date), public.all_time_board(), public.tour_board() from public;
 grant execute on function public.daily_board(date), public.all_time_board(), public.tour_board() to anon, authenticated;
+
+-- Who owns the Club Pass. Only the pass function can add or remove rows. Players can see their own.
+create table public.passes (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  payment    text unique,
+  created_at timestamptz not null default now()
+);
+alter table public.passes enable row level security;
+revoke all on public.passes from anon, authenticated;
+grant select on public.passes to authenticated;
+grant all on public.passes to service_role;
+create policy "players see their own pass" on public.passes for select to authenticated using ((select auth.uid()) = user_id);

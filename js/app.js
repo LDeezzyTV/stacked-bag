@@ -5,6 +5,7 @@ import {art,icon,picture} from './art.js';
 import {FACES} from './faces.js';
 import * as Net from './online.js';
 import * as Portal from './portal.js';
+import * as Party from './party.js';
 const {SITE,live}=Net;
 const {CARDS,CREW,WEATHER,WORLDS,BOSSES,NODES,EVENTS,TOUR,DAILY,TIERS,TRICKS,THEMES,MISHAPS}=R;
 
@@ -34,7 +35,8 @@ const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.re
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null;                       // S is the game on screen, or null on the menu
 const keep=()=>{ try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
-const save=()=>{ if(S) D[S.mode]=S; keep(); cloud() };
+const save=()=>{ if(S?.party){ remember(); report(); return keep() } if(S) D[S.mode]=S; keep(); cloud() };
+const holesOf=()=>S?.party?S.party.holes:DAILY.holes;
 /* Signed-in players also save to their account, a moment after anything changes */
 let cloudT=0, cloudLast='';
 function cloud(now){ if(!Net.me||D.owner!==Net.me.id) return; clearTimeout(cloudT); cloudT=setTimeout(async()=>{ const o=Object.fromEntries(SAVED.map(k=>[k,D[k]])), j=JSON.stringify(o); if(j===cloudLast) return; try{await Net.push(o);cloudLast=j}catch(e){console.warn('save',e.message)} },now?0:1500) }
@@ -98,21 +100,26 @@ const houseLater=k=>houses[k]!=null?Promise.resolve(houses[k]):new Promise(ok=>{
 /* ---------- Drawing the right screen ---------- */
 let inPlay=false;
 function render(){
+  if(Party.code&&Party.room) catchUp();
   const on=S?.phase==='play'&&!!S.teed; if(on!==inPlay) Portal.sdk.playing(inPlay=on);
   const ph=S?.phase??'home'; $('clock').hidden=true; $('chain').hidden=true;
   $('side').innerHTML=S?`<button class="round" data-do="bag" aria-label="Your bag, ${S.bag.length} cards">${icon('bag')}<em>${S.bag.length}</em></button><button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:live()?(Net.me?`<button id="acct" class="in" data-do="account" aria-label="Your account">${face(CREW[Net.me.face]?Net.me.face:'bob')}</button>`:'<button id="acct" data-do="account">Sign up</button>'):'';
   $('crew').innerHTML=S&&ph!=='over'?S.crew.map(id=>`<button data-tip="${id}" aria-label="${CREW[id].name}: ${CREW[id].text}">${face(id)}</button>`).join(''):'';
   if(S&&ph!=='over') stage.setCrew(S.crew);
+  $('room').innerHTML=''; if(Party.code&&Party.room){ drawRoom(); const r=Party.room; if(r.phase==='lobby') return lobby(); if(r.phase==='done'||S.wait) return standings() }
+  if(S?.mode==='tour'&&locked()&&ph!=='over'&&ph!=='hole') return passScreen();
   ({home,play:S?.teed?playing:intro,hole:scored,over:ended,draft,loot,map,shop,rest,event})[ph]();
 }
 const heading=(a,b)=>{ $('title').textContent=a; $('sub').innerHTML=b };
 
+function menuScene(){ const k=today(), P=R.dailyPlan(k), H=R.newDaily(k).hole; setScene(H); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim(); stage.setRivals?.([]) }
 function home(){
   heading('Stacked Bag','Golf, but you play it with cards');
   const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
-  const H=R.newDaily(k).hole; setScene(H); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim();
+  menuScene();
   put('home',`<div class="stack"><button class="who hot" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
-    <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button></div>
+    <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
+    ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     ${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
     <div class="row four"><button class="alt" data-do="board">Scores</button><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
   houseLater(k).then(v=>{ if($('house')) $('house').textContent=num(v) });
@@ -124,14 +131,14 @@ function intro(){
   const fresh=shown!==JSON.stringify(H); setScene(H); stage.tee(S.pos,{cut:fresh}); stage.hideAim(); stage.overCam();
   if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p class="dim">Today's bag is built around these two.</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it</button></div>`);
   const boss=S.node?.type==='boss', tough=S.node?.type==='elite';
-  put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${DAILY.holes}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
+  put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${holesOf()}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
     <div class="stack">${S.cut?`<div class="cut"><span>Beat</span><b>${num(S.cut)}</b><span>points or you lose ${boss?'2 balls':'a ball'}. Score under half that and you lose ${boss?4:2}.</span></div>`:''}
     ${tile(H.weather,W.name,W.text)}${sides(H)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
     ${!D.seen?`<ul class="first"><li>Pick one club, then add yellow cards. <b>They play in the order you tap them.</b></li><li>Cards with a blue number cost Focus. You get 3 every shot.</li><li>A plain shot is safe but scores small. Combos build the multi.</li><li>Then stop the needle twice: once for distance, once for left and right.</li></ul>`:''}
-    <button class="go" data-do="teeoff">Tee off</button></div>`);
+    <button class="go" data-do="teeoff">Tee off<i id="teein"></i></button></div>`);
 }
 const sides=H=>{ const [l,r]=H.edge.map(e=>e==='out'?'out of bounds':nameOf(H,e)); return tile('wind',l===r?`${l[0].toUpperCase()+l.slice(1)} on both sides`:`${l[0].toUpperCase()+l.slice(1)} left, ${r} right`,`${H.edge.some(e=>e!=='trees')?'Miss wide and it costs you a stroke.':`Miss wide and your next shot loses ${R.COST.trees}.`}${H.path?` There is a cart path down the ${H.path<0?'left':'right'}.`:''}`) };
-function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of ${DAILY.holes}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
+function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of ${holesOf()}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
 
 /* ---------- Playing a hole ---------- */
 const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -201,15 +208,16 @@ function strip(p,fog){
   const back=S.pos>H.pin, on=z=>{ const t=((z.a+z.b)/2-S.pos)/(H.pin-S.pos||1), s=S.side+(H.ps-S.side)*Math.min(1.2,t)+S.aim*Math.min(1,t); return Math.abs(z.c-s)<z.w }, t=H.haz.filter(z=>(back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos)&&on(z)).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${far(S.pos-z.b)}–${far(S.pos-z.a)}`:`${Math.max(0,far(z.a-S.pos))}–${far(z.b-S.pos)}`,c:N[z.t]})); t.push({x:fx,s:String(R.toFlag(S)),c:'#fff'});
   t.sort((a,b)=>a.x-b.x).forEach(o=>o.w=o.s.length*7.7+9); for(let i=1;i<t.length;i++) t[i].x=Math.max(t[i].x,t[i-1].x+(t[i].w+t[i-1].w)/2); for(let i=t.length-1,m=w;i>=0;i--){t[i].x=Math.min(t[i].x,m-t[i].w/2);m=t[i].x-t[i].w/2}
   if(t[0].x-t[0].w/2<0){ const keep=t.filter(o=>o.c==='#fff'||o.c===C.water); t.length=0; t.push(...keep.slice(-5)) }
+  stripAt={X,Y};
   el.innerHTML=h+t.map(o=>`<text x="${Math.max(o.w/2,o.x)}" y="${hgt+15}" text-anchor="middle" fill="${o.c}">${o.s}</text>`).join('');
 }
 
 /* ---------- The daily shot clock ---------- */
 let clockT=0, lastTick=0;
 function startClock(){ S.left??=DAILY.clock; $('clock').hidden=false; clearInterval(clockT); lastTick=performance.now(); drawClock(); clockT=setInterval(tickClock,100) }
-function tickClock(){ const n=performance.now(), dt=Math.min(.5,(n-lastTick)/1000); lastTick=n; if(S?.mode!=='daily'||S.phase!=='play'||!S.teed){clearInterval(clockT);$('clock').hidden=true;return} if(busy||document.hidden||!$('sheet').hidden) return; const was=Math.ceil(S.left); S.left=Math.max(0,S.left-dt); const now=Math.ceil(S.left); if(now!==was){ if(now<=5&&now>0) sfx.tick(); if(now%5===0) save() } drawClock(); if(S.left<=0) timeUp() }
+function tickClock(){ const n=performance.now(), dt=Math.min(S?.party?3:.5,(n-lastTick)/1000); lastTick=n; if(S?.mode!=='daily'||S.phase!=='play'||!S.teed){clearInterval(clockT);$('clock').hidden=true;return} if(busy||(!S.party&&(document.hidden||!$('sheet').hidden))) return; const was=Math.ceil(S.left); S.left=Math.max(0,S.left-dt); const now=Math.ceil(S.left); if(now!==was){ if(now<=5&&now>0) sfx.tick(); if(now%5===0) save() } drawClock(); if(S.left<=0) timeUp() }
 function drawClock(){ $('secs').textContent=Math.ceil(S.left); $('ring').style.strokeDashoffset=100-S.left/DAILY.clock*100; $('clock').classList.toggle('low',S.left<=5) }
-function timeUp(){ if(tossing){tossing=false;S.sel=[]} let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],{aim:0,off:-10,dir:rnd(2)?1:-1,sec:0,late:true}) }
+function timeUp(){ if(tossing){tossing=false;S.sel=[]} let u=R.plan(S,S.sel).ok?S.sel:null; if(!u){ const c=S.hand.filter(R.isClub); u=[c[Math.floor(c.length/2)].u] } const o={aim:0,off:-10,dir:rnd(2)?1:-1,sec:0,late:true}; if(document.hidden&&S.party){ clearInterval(clockT); R.play(S,[...u],o); S.left=DAILY.clock; save(); return render() } sfx.buzz(); toast('Time!','Your caddie swung for you.'); shoot([...u],o) }
 /* ---------- The swing: stop the needle once for distance, once for direction ----------
    The fancier the shot, the faster the needle and the smaller the sweet spot. Weather messes with it too. */
 async function meter(us){
@@ -283,7 +291,7 @@ async function shoot(us,o){
     if(r.event?.t==='meteor'){ sfx.meteor(); const spot=r.event.at??r.event.splash??[Math.min(S.hole.oob-5,S.pos+30+rnd(60)),rnd(60)-30]; await stage.meteorHit(spot,{splash:r.event.splash!=null,onHit:()=>{sfx.boom();setScene(S.hole);stage.ball&&(stage.ball.visible=true)}}); if(r.event.at) S.msg[1]+=' New crater ahead.' } if(r.oops&&MISHAPS[r.oops].focus) S.msg[1]+=' 1 less Focus this shot.'
   } else { if(S.mode==='tour'){ D.bestHoles=Math.max(D.bestHoles,S.done); D.bestTour=Math.max(D.bestTour,S.points) } if(S.result.total>(D.best?.points||0)) D.best={points:S.result.total,world:S.hole.world,mode:S.mode} }
   if(S.phase!=='play'&&!S.gaveUp){ const good=S.result.under; stage.burst([H.pin,H.ps],'win',good?80:24); good?sfx.win():sfx.ok(); if(good) stage.cheer(S.crew,true); await wait(calm?0:(good?600:300)/stage.speed) } else if(S.phase!=='play') sfx.lose();
-  busy=false; save(); render();
+  if(S.party) brag(r); busy=false; save(); render();
 }
 
 /* ---------- After a hole: points × multi ---------- */
@@ -304,7 +312,7 @@ function tally(then){
 }
 function scored(){
   holeHead(); const tour=S.mode==='tour'; if(tour) $('sub').innerHTML=$('sub').textContent+ballsRow(S.balls);
-  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>${canDouble()?bonus('double',`Double it to $${S.earned*2}`):S.beat?'':again()}`:`<button class="go" data-do="next">${S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
+  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>${canDouble()?bonus('double',`Double it to $${S.earned*2}`):S.beat?'':again()}`:`<button class="go" data-do="next">${S.party?'Standings':S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
 }
 // The best single shot of the round, for bragging
 function bestShot(){ let b=null; S.holes.forEach((h,i)=>h.log.forEach(l=>{ const v=l.tier<0?-1:l.m+(l.xm-1)*2; if(l.tier>=1&&(!b||v>b.v)) b={...l,v,hole:i+1} })); return b }
@@ -336,9 +344,100 @@ async function standing(){
 const boardList=(a,kind,max=60)=>{ const rows=a.slice(0,max), mine=a.find(x=>x.me); if(mine&&!rows.includes(mine)) rows.push(mine); return `<ol class="board">${rows.map(x=>`<li class="${x.me?'me':''}"><b>${x.place}</b>${face(CREW[x.face]?x.face:'bob')}<span>${esc(x.name)}</span><span>${kind==='day'?overUnder(x.to_par):kind==='tour'?many(x.holes,'hole'):many(x.played,'round')}</span><b>${num(x.points)}</b></li>`).join('')}</ol>` };
 const SQUARE=['⬜','🟩','🟦','🟪','🟧','💎'];
 function shareText(){
-  const url='\n'+SITE.url, b=bestShot(), brag=b&&b.tier>=2?`\nBest shot: ${TIERS[b.tier].name}${b.tricks.length?` (${b.tricks.map(t=>TRICKS[t].name).join(', ')})`:''}`:'';
+  const url='\n'+Net.address(), b=bestShot(), brag=b&&b.tier>=2?`\nBest shot: ${TIERS[b.tier].name}${b.tricks.length?` (${b.tricks.map(t=>TRICKS[t].name).join(', ')})`:''}`:'';
   if(S.mode!=='daily') return `Stacked Bag, The Tour\n${num(S.points)} points, ${many(S.done,'hole')}, ${many(S.act,'course')} cleared\nCrew: ${S.crew.map(id=>CREW[id].name).join(', ')}${brag}${url}`;
   return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+url;
+}
+
+/* ---------- Party: everyone plays the same holes at the same time ---------- */
+const YELLS=['👏','😂','💀','🔥','😱','🦢'], KEEP='stackedbag.party';
+const saved=()=>{ try{return JSON.parse(sessionStorage.getItem(KEEP)||'null')}catch(e){return null} };
+let pal=null;              // who I am in this party
+const remember=()=>{ try{sessionStorage.setItem(KEEP,JSON.stringify({code:Party.code,pal,room:Party.room,S}))}catch(e){} };
+// A party round is a daily from a date far in the future, picked by the code, so everyone gets the same one
+const partyKey=(c,k)=>{ const r=R.dice(`party-${c}-${k}`), d=(a,b)=>String(a+Math.floor(r()*b)).padStart(2,'0'); return `${d(3000,6000)}-${d(1,12)}-${d(1,28)}` };
+function doorSheet(c=''){
+  const me=Net.me?.name?Net.me:null; chosen=me?.face||D.nickface||Object.keys(CREW)[rnd(Object.keys(CREW).length)];
+  sheet(`<h2>${c?'Join party '+c:'Play live with friends'}</h2><p class="dim">Same holes, same cards, same clock. Hop in a call and talk trash.</p><form class="form" data-form="party">${me?'':nameField(D.nick||'')+`<span>Pick a face</span>${faces()}`}<p class="err" role="alert"></p>${c?`<button class="go" data-act="join" data-code="${c}">Join</button>`:`<button class="go" data-act="make">Start a party</button><label>Got a code?<span class="codes"><input id="pcode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="BCDFG" aria-label="Party code"><button class="alt" data-act="join">Join</button></span></label>`}</form><button class="text" data-do="shut">Not now</button>`); showFace();
+}
+async function knock(f,b){
+  const typed=Party.tidy(f.querySelector('#pcode')?.value), c=b?.dataset.code||typed, make=!c&&b?.dataset.act==='make', err=f.querySelector('.err'), me=Net.me?.name?Net.me:{name:f.querySelector('#pname').value.trim(),face:chosen}; b??=f.querySelector('.go');
+  if(!make&&c.length<5){ err.textContent='Codes are 5 letters.'; return } const label=b.textContent; err.textContent=''; b.disabled=true; b.textContent='One second…'; if(!Net.me?.name){ D.nick=me.name; D.nickface=me.face }
+  try{ await walkIn(make?Party.newCode():c,{id:crypto.randomUUID(),name:me.name,face:me.face},{make}); shut(); sfx.ok() }catch(e){ err.textContent=e.message; b.disabled=false; b.textContent=label }
+}
+async function walkIn(c,who,o){
+  if(S&&!S.party) save(); clearInterval(clockT); pal=await Party.enter(c,who,{...o,on:heard}); S=o.S||null; teeBy=0; feedLines=[]; history.replaceState(null,'','?party='+c); clearInterval(beatT); beatT=setInterval(beat,1000); remember(); render();
+}
+function goHome(){ Party.leave(); clearInterval(beatT); clearInterval(clockT); try{sessionStorage.removeItem(KEEP)}catch(e){} history.replaceState(null,'',location.pathname); stage.setRivals?.([]); $('feed').innerHTML=$('room').innerHTML=''; S=null; render() }
+// Opening a party link, coming back after a refresh, or coming back from paying
+async function arrive(){
+  const q=new URLSearchParams(location.search), c=Party.tidy(q.get('party')), o=saved();
+  if(q.has('pass')){ history.replaceState(null,'',location.pathname); for(let i=0;i<12&&!await Net.checkPass().catch(()=>0);i++) await wait(2000); if(Net.me?.pass){ sfx.win(); toast('Welcome to the club','The whole Tour is yours.','',2600) } else toast('Payment received?','Your pass can take a minute. Refresh if it doesn\'t show up.','',4000); render() }
+  if(c.length!==5||Party.code) return; if(o?.code===c&&o.pal) try{ return await walkIn(c,o.pal,{was:o.room,S:o.S}) }catch(e){} doorSheet(c);
+}
+function heard(what,x){
+  if(what==='room'){ remember(); teeBy=0; next=0; if(!busy) render(); return } if(what==='lost') return feed('Reconnecting…');
+  if(what==='came'){ feed('joined',x); sfx.ok() } if(what==='left') feed('left',x); if(what==='yell'&&x.who){ feed(YELLS[x.e]||'👏',x.who); sfx.tap() } if(what==='shot'&&x.who) feed(tale(x),x.who);
+  drawRoom(); if($('plist')) fillList();
+}
+// What just happened to somebody, in a few words
+const tale=({k,v,x})=>k==='wet'?(v==='out'?'is out of bounds':'found the water'):k==='oops'&&MISHAPS[v]?MISHAPS[v].name.replace(/[!.]$/,'').replace(/^You /,'').toLowerCase():k==='in'?`${x?num(x)+' points':'picked up'}${v&&v!=='x'?`, ${R.scoreName(+v.split('/')[0],+v.split('/')[1]).toLowerCase()}`:''}`:k==='tier'&&TIERS[+v]?`${TIERS[+v].name.toLowerCase()} shot, ${x} out`:`${x} yards out`;
+function brag(r){ const inn=S.phase==='hole'; Party.shout('shot',inn?{k:'in',v:S.gaveUp?'x':`${S.strokes}/${S.hole.par}`,x:S.result.total}:r.wet?{k:'wet',v:r.zone}:r.oops?{k:'oops',v:r.oops}:r.tier>=3?{k:'tier',v:String(r.tier),x:R.toFlag(S)}:{k:'left',x:R.toFlag(S)}) }
+const report=()=>Party.report({go:S.party.go,n:S.n,st:S.phase==='hole'?'in':S.teed?'play':'tee',pts:S.points,str:S.strokes,out:S.phase==='play'?R.toFlag(S):0,pos:S.phase==='play'?R.here(S):[S.hole.pin,S.hole.ps||0],par:R.toPar(S),h:S.holes.map(h=>h.points)});
+// Bring my round to where the room is. Holes I missed count as nothing
+function catchUp(){
+  const r=Party.room; if(r.phase==='lobby'){ S=null; return } if(S?.party?.go!==r.go||S.party.code!==Party.code){ S=R.newDaily(partyKey(Party.code,r.go)); S.party={code:Party.code,go:r.go,holes:r.holes}; save() }
+  let moved=false; while(S.n<r.hole&&S.n<r.holes-1){ if(S.phase==='play') giveUp(); S.counted=S.teed=S.wait=false; S.met=true; S.left=undefined; R.nextDaily(S); moved=true } if(r.phase==='done'&&S.phase==='play') giveUp(); if(moved){ shut(); save() }
+}
+function giveUp(){ const H=S.hole; S.gaveUp=true; S.phase='hole'; S.strokes=H.par+DAILY.over; S.done++; S.streak=0; S.holes.push({par:H.par,strokes:S.strokes,log:S.log.map(({from,...l})=>l),home:false,points:0,world:H.world,weather:H.weather}) }
+// Once a second: tee people off who are asleep, and if I'm the host, move on when everyone is in
+let beatT=0, teeBy=0, next=0;
+function beat(){
+  const r=Party.room; if(!r||r.phase!=='play'||!S?.party) return; const now=Date.now();
+  if(S.phase==='play'&&!S.teed&&!busy){ teeBy||=now+(S.n?20:35)*1000; const left=Math.ceil((teeBy-now)/1000); if($('teein')) $('teein').textContent=left<=10?` (${Math.max(0,left)})`:''; if(left<=0){ teeBy=0; S.met=true; DO.teeoff() } } else teeBy=0;
+  const out=slow(); if(S.wait&&$('pmsg')) $('pmsg').innerHTML=waiting(out);
+  if(!Party.isHost()) return; if(!out.length){ next||=now+(S.wait?8000:14000); if(now>=next) onward() } else next=out.every(p=>!p.me&&now-p.heard>55000)&&!out.some(p=>p.me)?onward():0;
+}
+const inRound=()=>Party.people().filter(p=>p.go===Party.room.go), slow=()=>inRound().filter(p=>p.n<Party.room.hole||(p.n===Party.room.hole&&p.st!=='in'));
+function onward(){ const r=Party.room; next=0; Party.move(r.hole<r.holes-1?{hole:r.hole+1}:{phase:'done'}); return 0 }
+const waiting=out=>out.length?`Waiting on ${esc(listOf(out.slice(0,4).map(p=>p.me?'you':p.name)))}.`:Party.room.hole<Party.room.holes-1?'Everyone\'s in. Next hole in a moment.':'Everyone\'s in. Adding it up.';
+// The little scoreboard under your caddies, everyone's ball on the course, and who just did what
+const ranked=()=>inRound().sort((a,b)=>b.pts-a.pts||a.par-b.par);
+function drawRoom(){
+  const r=Party.room, on=r?.phase==='play'&&S?.party&&!S.wait; if(!on){ $('room').innerHTML=''; stage.setRivals?.([]); return }
+  const a=ranked(), top=a.slice(0,4), me=a.find(p=>p.me); if(a.length<2){ $('room').innerHTML='' } else { if(me&&!top.includes(me)) top[3]=me; $('room').innerHTML=top.map(p=>`<span class="${p.me?'me':''}" style="--c:${p.color}">${face(p.face)}<b>${num(p.pts)}</b><i>${p.n>r.hole||p.st==='in'?'in':p.st==='tee'?'tee':p.out+'y'}</i></span>`).join('') }
+  const near=a.filter(p=>!p.me&&p.n===S.n&&p.st==='play'); stage.setRivals?.(near.map(p=>({id:p.id,hole:p.n,at:p.pos,color:p.color}))); dotRivals(near);
+}
+let stripAt=null;
+function dotRivals(a){ const el=$('strip'); if(!el||!stripAt) return; el.querySelector('.rv')?.remove(); if(a.length) el.insertAdjacentHTML('beforeend',`<g class="rv">${a.map(p=>`<circle cx="${stripAt.X(p.pos[0])}" cy="${stripAt.Y(p.pos[1])}" r="4.5" fill="${p.color}" stroke="#10241b" stroke-width="1.500"/>`).join('')}</g>`) }
+let feedLines=[];
+function feed(text,p){ const l={id:rnd(1e9)}; feedLines=[...feedLines.slice(-2),l]; $('feed').insertAdjacentHTML('beforeend',`<span id="f${l.id}" style="--c:${p?.color||'#fff'}">${p?`<b>${esc(p.me?'You':p.name)}</b> `:''}${esc(text)}</span>`); while($('feed').children.length>(S?.teed&&!S.wait?2:3)) $('feed').firstChild.remove(); setTimeout(()=>$('f'+l.id)?.remove(),4500) }
+const yells=()=>`<div class="yells" role="group" aria-label="Send a reaction">${YELLS.map((e,i)=>`<button data-do="yell" data-k="${i}" aria-label="Send ${e}">${e}</button>`).join('')}</div>`;
+function lobby(){
+  heading('Party',`Code ${Party.code}`); menuScene(); const host=Party.isHost(), r=Party.room;
+  put('lobby',`<h2 class="code" aria-label="Code ${[...Party.code].join(' ')}">${Party.code}</h2><button class="alt" data-do="invite">Copy invite</button><ol class="board party" id="plist"></ol>${yells()}<div id="pgo"></div><button class="text" data-do="home">Leave</button>`); fillList();
+}
+function standings(){
+  const r=Party.room, over=r.phase==='done', a=ranked(); heading(over?'Final card':`Hole ${r.hole+1} of ${r.holes}`,`Party ${Party.code}`); stage.overCam(); stage.hideAim(); const won=over&&a[0]; if(won&&S.told!==r.go){ S.told=r.go; a[0].me?sfx.win():sfx.ok(); stage.cheer?.(S.crew,true); save() }
+  put('lobby',`<h2 class="big">${won?(won.me?'You win!':esc(won.name)+' wins!'):'Standings'}</h2><p id="pmsg" class="dim">${over?`${num(won?.pts||0)} points over ${r.holes} holes.`:waiting(slow())}</p><ol class="board party" id="plist"></ol>${yells()}<div id="pgo"></div>${over?'<button class="text" data-do="home">Leave</button>':''}`); fillList();
+}
+function fillList(){
+  const r=Party.room, host=Party.isHost(), lob=r.phase==='lobby', a=lob?Party.people():ranked(), boss=Party.people()[0];
+  $('plist').innerHTML=a.map((p,i)=>`<li class="${p.me?'me':''}"><b>${lob?'':i+1}</b><span style="--c:${p.color}" class="ring">${face(p.face)}</span><span>${esc(p.name)}${p.host?'<small>host</small>':''}</span><span>${lob?'':r.phase==='done'?overUnder(p.par):p.n>r.hole||p.st==='in'?(p.h[r.hole]?'+'+num(p.h[r.hole]):'0'):p.st==='tee'?'On the tee':`${many(p.str,'stroke')}, ${p.out} out`}</span><b>${lob?'':num(p.pts)}</b></li>`).join('');
+  const html=lob?(host?`<div class="tabs"><button data-do="holes" data-k="3" aria-selected="${r.holes===3}">3 holes</button><button data-do="holes" data-k="5" aria-selected="${r.holes===5}">5 holes</button></div><button class="go" data-do="start">${a.length<2?'Start on my own':`Start with ${a.length} players`}</button>`:`<p class="dim mid">${r.holes} holes. Waiting for ${esc(boss.name)} to start.</p>`)
+    :r.phase==='done'?`<div class="row even"><button class="go" data-do="sharewin">Copy results</button>${host?'<button class="alt" data-do="start">Play again</button>':''}</div>${host?'':`<p class="dim mid">${esc(boss.name)} can start another one.</p>`}`
+    :host?`<button class="${slow().length?'alt':'go'}" data-do="onward">${slow().length?'Don\'t wait for them':r.hole<r.holes-1?'Next hole':'Final card'}</button>`:''; if($('pgo').dataset.h!==html){ $('pgo').innerHTML=html; $('pgo').dataset.h=html } fit();
+}
+const partyText=()=>`Stacked Bag party, ${Party.room.holes} holes\n`+ranked().map((p,i)=>`${['🥇','🥈','🥉'][i]||' '+(i+1)+'.'} ${p.name} ${num(p.pts)}`).join('\n')+'\n'+Net.address();
+
+/* ---------- The Club Pass: the first course is free, the rest of the Tour is for members ---------- */
+const locked=()=>!!SITE.pass&&!Portal.ads()&&!Net.me?.pass&&S.act>=1;
+function passScreen(){
+  heading('The Tour',`${many(S.act,'course')} cleared`); stage.overCam(); stage.hideAim?.();
+  put('',`<h2>You cleared the first course</h2><p>That one's free. The Club Pass opens the rest of the Tour, with seven more worlds, meaner final holes and builds that get out of hand.</p><div class="price"><b>$5</b><span>Once, not a subscription. It works everywhere you log in, and this run picks up right where you left it.</span></div>
+    ${!live()?`<p>Get it at <a href="${SITE.url}" target="_blank" rel="noopener">the main site</a>.</p>`:Net.me?.name?'<button class="go" data-do="buy">Get the Club Pass</button>':'<button class="go" data-do="account">Sign up to get the pass</button><p class="dim mid">The pass lives on your account, so you need one first. It\'s free.</p>'}
+    <button class="alt" data-do="newtour" style="margin-top:10px">Play the first course again</button><button class="text" data-do="home">Main menu</button>`);
+  if(Net.me) Net.checkPass().then(y=>{ if(y&&S?.mode==='tour') render() }).catch(()=>{});
 }
 
 /* ---------- The Tour ---------- */
@@ -386,6 +485,7 @@ function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one c
   <h3>The swing</h3><p>Once you pick your cards you stop the needle twice. The first is distance, the second is left or right. Both dead centre is a perfect swing and adds to your multi. Miss badly and you are in the trees, the water or out of bounds, and something stupid might happen to your ball on the way. More cards make it faster, and the weather messes with it.</p>
   <h3>Left and right</h3><p>The arrows aim you 10 or 20 yards off the flag. Use them to go around trouble, or to make room for a shot that bends. A Slice bends right and a Hook bends left, so one after the other goes straight.</p>
   <h3>The daily</h3><p>Five hard holes, one try, and everyone gets the same bag, caddies, wind and weather. You have ${DAILY.clock} seconds to pick each shot, and seconds you don't use are worth points. Try to beat the house pro.</p>
+  ${live()?`<h3>Party</h3><p>Send a link and everyone plays the same holes at the same time, with the same cards and the same clock. You can see where their balls end up and how they're scoring. Most points at the end wins. Up to ${Party.MAX} people.</p>`:''}
   <h3>The Tour</h3><p>Every hole has a score to beat, and it keeps climbing. Miss it and you lose a ball. Run out and you're done. Holes pay cash and cards, tough holes pay a caddie, and you can hold five caddies at once. No timer.</p>
   <h3>Weather</h3><ul class="list">${Object.entries(WEATHER).filter(([,w])=>w.wild).map(([k,w])=>`<li><b>${w.name}.</b> ${w.text}</li>`).join('')}</ul>${CLOSE}`) }
 const LEVELS={auto:'Auto',0:'Low',1:'Medium',2:'High'};
@@ -412,15 +512,15 @@ function accountSheet(tab){
 function profileSheet(){ const me=Net.me; sheet(`<div class="meet">${face(me.face)}<span><h2>${esc(me.name)}</h2><span class="dim">${esc(me.email||'')}</span></span></div>${chips([['Streak',streak()],['Dailies',D.played],['Best daily',num(D.bestPoints)],['Tour best',num(D.bestTour)]])}<p class="dim" style="margin:12px 0">Your progress saves to your account as you play.</p><div class="stack"><button class="go" data-do="shut">Done</button><div class="row even"><button class="alt" data-do="editme">Edit player</button><button class="alt" data-do="logout">Log out</button></div></div><button class="text" data-do="erase">Delete my account</button>`) }
 const showFace=()=>$('sheet').querySelector('.faces [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'});
 document.addEventListener('submit',async e=>{
-  const f=e.target.closest('[data-form]'); if(!f) return; e.preventDefault(); const kind=f.dataset.form, err=f.querySelector('.err'), b=f.querySelector('.go'), label=b.textContent, v=id=>f.querySelector('#'+id)?.value.trim();
+  const f=e.target.closest('[data-form]'); if(!f) return; e.preventDefault(); const kind=f.dataset.form; if(kind==='party') return knock(f,e.submitter); const err=f.querySelector('.err'), b=f.querySelector('.go'), label=b.textContent, v=id=>f.querySelector('#'+id)?.value.trim();
   err.textContent=''; b.disabled=true; b.textContent='One second…';
   try{
     if(kind==='signup'){ if(await Net.signUp({email:v('email'),password:f.querySelector('#pass').value,name:v('pname'),face:chosen})==='confirm'){ sheet(`<h2>Check your email</h2><p style="margin:8px 0 14px">We sent a link to confirm your account. Tap it, then log in here.</p>${CLOSE}`); return } }
     else if(kind==='login') await Net.logIn({email:v('email'),password:f.querySelector('#pass').value}); else await Net.saveProfile(v('pname'),chosen);
-    if(kind!=='profile') await sync(); else await post().catch(()=>{}); const fresh=Net.me.name; if(S&&S.phase==='over'&&D[S.mode]) S=D[S.mode]; else if(S&&kind!=='profile') S=D[S.mode]||null; if(fresh) shut(); else accountSheet(); render(); if(fresh){ sfx.win(); toast(kind==='login'?'Welcome back':kind==='signup'?'You\'re in':'Saved',kind==='signup'?'Your progress is safe now.':'') }
+    if(kind!=='profile') await sync(); else await post().catch(()=>{}); const fresh=Net.me.name; if(S?.party); else if(S&&S.phase==='over'&&D[S.mode]) S=D[S.mode]; else if(S&&kind!=='profile') S=D[S.mode]||null; if(fresh) shut(); else accountSheet(); render(); if(fresh){ sfx.win(); toast(kind==='login'?'Welcome back':kind==='signup'?'You\'re in':'Saved',kind==='signup'?'Your progress is safe now.':'') }
   }catch(x){ if(Net.me&&!Net.me.name&&kind==='signup'){ await sync().catch(()=>{}); accountSheet(); render(); const n=$('sheet').querySelector('.err'); if(n) n.textContent=x.message; return } err.textContent=x.message; b.disabled=false; b.textContent=label }
 });
-function pauseSheet(){ sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
+function pauseSheet(){ if(S.party) return sheet(`<h2>Party ${Party.code}</h2><p class="dim">The clock keeps running while this is open.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="invite">Copy invite</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div><button class="text" data-do="home">Leave the party</button>`); sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
 
 /* ---------- Buttons ---------- */
 const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){undo=offerPending=null;picked=null}return ok};
@@ -429,7 +529,7 @@ const DO={
   daily(){const k=today();S=fits(D.daily)?.key===k?D.daily:R.newDaily(k);go()}, tour(){if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
@@ -437,7 +537,10 @@ const DO={
   quit(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to give up';return}shut();act({t:'quit'});go()},
   met(){S.met=true;go()}, read(b){const d=CARDS[b.dataset.k];for(const c of panel.querySelectorAll('.fan .card'))c.setAttribute('aria-pressed',c===b);$('tell').textContent=d.name+': '+about({id:b.dataset.k})+(d.cost?` Costs ${d.cost} Focus.`:'');fit();sfx.tap()},
   teeoff(){S.teed=true;D.seen=true;sfx.ok();go()},
-  next(){S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over')finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
+  party:()=>doorSheet(), start(){Party.move({phase:'play',go:Party.room.go+1,hole:0})}, onward:()=>onward(), holes(b){Party.move({holes:+b.dataset.k});sfx.tap()}, relobby(){Party.move({phase:'lobby'})}, yell(b){const e=+b.dataset.k;Party.shout('yell',{e});feed(YELLS[e],Party.people().find(p=>p.me));sfx.tap()},
+  async invite(b){const t=`Play Stacked Bag with me right now\n${Net.address()}?party=${Party.code}`;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it in your chat.')}catch(e){sheet(`<h2>Send them this</h2><textarea id="copytext" readonly aria-label="Party link">${esc(t)}</textarea>${CLOSE}`);$('copytext').select()}},
+  buy(){ if(!Net.me?.name) return accountSheet(); location.href=SITE.pass+(SITE.pass.includes('?')?'&':'?')+'client_reference_id='+Net.me.id },
+  next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over')finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
   hire(b){const id=b.dataset.who;if(S.crew.length>=TOUR.maxCrew){offerPending=id;render();return}act({t:'hire',id});sfx.ok();go()},
   fire(b){const id=offerPending;if(act({t:S.phase==='shop'?'buycrew':'hire',id,fire:b.dataset.who}))sfx.ok();offerPending=null;go()}, unpend(){offerPending=null;render()}, skip(){act({t:'skip'});go()}, leave(){act({t:'leave'});go()},
   sell(b){if(act({t:'sell',id:b.dataset.who}))sfx.coin();shut();go()},
@@ -452,10 +555,11 @@ const DO={
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
   level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;D.res=1;before=0;stuck=false;if(D.level==='auto')D.auto=touch?1:2;calmFor=1.5;stage.setRes(1);stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
-  async share(b){const t=shareText();try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
+  sharewin:b=>DO.share(b,partyText()),
+  async share(b,t=shareText()){try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
-function leave(){ Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
+function leave(){ if(Party.code) goHome(); Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
 function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
@@ -467,12 +571,12 @@ document.addEventListener('click',e=>{
 $('view').addEventListener('pointerdown',()=>{ if(busy&&!D.fast){ stage.speed=3.2; const t=setInterval(()=>{if(!busy){stage.speed=D.fast?1.9:1;clearInterval(t)}},80) } });
 addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) $('hit').click(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
 for(const ev of ['pagehide','visibilitychange']) addEventListener(ev,save,true);
-setInterval(()=>{ if(!S&&$('sheet').hidden) render() },60000);
-Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render() }).catch(e=>console.warn('online',e));
+setInterval(()=>{ if(!S&&!Party.code&&$('sheet').hidden) render() },60000);
+Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!S.party&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render(); arrive() }).catch(e=>console.warn('online',e));
 
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; render() };
 hot?.ready?hot.ready(boot):boot(hot?.data);
-if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,today,untilNext};
+if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext};
 load3D();

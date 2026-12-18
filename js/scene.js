@@ -141,6 +141,8 @@ export class Stage{
     this.ball=new T.Mesh(new T.SphereGeometry(.17,28,20),new T.MeshStandardMaterial({color:'#ffffff',roughness:.3,emissive:'#ffffff',emissiveIntensity:.18})); this.ball.castShadow=true; s.add(this.ball);
     this.trail=new T.InstancedMesh(new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.6,fog:false,blending:T.AdditiveBlending,depthWrite:false}),26); this.trail.frustumCulled=false; this.trail.count=0; this.trailPts=[]; s.add(this.trail);
     this.dots=new T.InstancedMesh(new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:'#ffffff',fog:false,toneMapped:false}),34); this.dots.frustumCulled=false; this.dots.visible=false; s.add(this.dots);
+    // Other people's balls in a party, each with an arrow over it
+    this.rivals=new T.InstancedMesh(merge([part(new T.SphereGeometry(.17,16,12),W,[0,.17,0]),part(new T.ConeGeometry(.2,.46,14),W,[0,1.15,0],[Math.PI,0,0])]),new T.MeshBasicMaterial({vertexColors:true,fog:false,toneMapped:false}),12); this.rivals.setColorAt(0,col('#fff')); this.rivals.frustumCulled=false; this.rivals.count=0; this.rivalList=[]; s.add(this.rivals);
     this.mark=new T.Group(); const rm=new T.MeshBasicMaterial({color:'#ffe27a',fog:false,toneMapped:false,transparent:true,side:T.DoubleSide});
     const ringM=new T.Mesh(new T.RingGeometry(.72,1,40),rm); ringM.rotation.x=-Math.PI/2; ringM.position.y=.12;
     const beam=new T.Mesh(new T.CylinderGeometry(.5,.8,9,20,1,true),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{c:{value:col('#ffe27a')}},vertexShader:`varying float h; void main(){ h=uv.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,fragmentShader:`varying float h; uniform vec3 c; void main(){ gl_FragColor=vec4(c,pow(clamp(1.-h,0.,1.),1.6)*.62);
@@ -363,6 +365,7 @@ export class Stage{
     this.dots.instanceMatrix.needsUpdate=true; this.dots.material.color.set(c); this.dots.visible=true;
     const to=this.at(p.to); this.mark.position.copy(to); this.mark.userData.k=clamp(to.distanceTo(this.eyeTo)/22,1,4.5); this.mark.userData.ring.material.color.set(c); this.mark.userData.beam.material.uniforms.c.value.set(c); this.mark.visible=!hidden; if(p.stray){ this.stray.position.copy(to); this.stray.position.y+=.35; this.stray.rotation.set(-Math.PI/2,0,-this.head); this.stray.scale.set(p.stray[1]*K,p.stray[0]*K,1) } this.stray.visible=!hidden&&!!p.stray;
   }
+  setRivals(a){ this.rivalList=a.map(q=>({...q,now:this.rivalList.find(w=>w.id===q.id&&w.hole===q.hole)?.now})) }
   hideAim(){ this.dots.visible=this.mark.visible=this.stray.visible=false }
 
   /* ---------- Movement ---------- */
@@ -402,6 +405,7 @@ export class Stage{
     // people
     const G=this.golfer, blink=(m,q)=>{if(m.isMesh)m.visible=((t+q)%3.7)<.11}; G.children[1].position.y=Math.sin(t*2.2)*.018; blink(G.userData.lids,0); for(const m of this.crewGroup.children){ const u=m.userData; if(u.hop>0) u.hop=Math.max(0,u.hop-dt*1.7); const h=Math.abs(Math.sin(u.hop*Math.PI*1.5))*Math.min(1,u.hop)*1.1; m.position.y=(u.floor||0)+h; u.head.rotation.y=Math.sin(t*.7+u.seed)*.22-.1; blink(u.lids,u.seed); u.head.position.y=2.92+Math.sin(t*2+u.seed)*.02; u.arms.forEach((a,i)=>a.rotation.z=(i?.2:-.2)+(i?1:-1)*(h>0?2.3*Math.min(1,u.hop*2):Math.sin(t*1.8+u.seed)*.03)) }
     this.ball.scale.setScalar(Math.max(1,b.distanceTo(cp)/20));
+    if(this.rivals.count=this.rivalList.length){ const o=this.o||(this.o=new T.Object3D()); this.rivalList.forEach((q,i)=>{ const to=this.at(q.at); q.now=q.now?q.now.lerp(to,1-Math.exp(-5*dt)):to; o.position.copy(q.now); o.position.y+=Math.sin(t*3+i)*.05; o.rotation.set(0,0,0); o.scale.setScalar(Math.max(1,q.now.distanceTo(cp)/18)); o.updateMatrix(); this.rivals.setMatrixAt(i,o.matrix); this.rivals.setColorAt(i,col(q.color)) }); this.rivals.instanceMatrix.needsUpdate=this.rivals.instanceColor.needsUpdate=true }
     const o=this.o||(this.o=new T.Object3D()); this.trail.count=this.trailPts.length; this.trailPts.forEach((p,i)=>{ o.position.copy(p); o.scale.setScalar((.15*(this.trailBig||1)*(1-i/26))*clamp(p.distanceTo(cp)/18,.2,9)); o.updateMatrix(); this.trail.setMatrixAt(i,o.matrix) }); this.trail.instanceMatrix.needsUpdate=true; if(!f?.a&&this.trailPts.length) this.trailPts.pop();
     if(this.mark.visible){ const k=this.mark.userData.k*(1+Math.sin(t*5)*.07); this.mark.scale.set(k,this.mark.userData.k*.8,k) }
     this.bitList=this.bitList.filter(q=>(q.life-=dt)>0); this.bits.count=this.bitList.length; this.bitList.forEach((q,i)=>{ q.v.y-=16*dt; q.p.addScaledVector(q.v,dt); o.position.copy(q.p); o.rotation.set(t*q.spin,t*q.spin*.7,0); o.scale.setScalar(q.s*Math.min(1,q.life*2)); o.updateMatrix(); this.bits.setMatrixAt(i,o.matrix); this.bits.setColorAt(i,q.c) }); o.rotation.set(0,0,0); this.bits.instanceMatrix.needsUpdate=true; if(this.bits.instanceColor) this.bits.instanceColor.needsUpdate=true;

@@ -1,7 +1,10 @@
 // Accounts, saved progress and leaderboards. The key below is the public one and is meant to be seen.
-export const SITE={ api:'https://bcjxkpurktjrbzepuikb.supabase.co', key:'sb_publishable_-P700T0RyDXUNqvUxmGOSA_9Hv2ZF6S', url:'https://ldeezzytv.github.io/stacked-bag/' };
-// Accounts only work on the real website. Anywhere else the game saves to the device.
-export const live=()=>!document.documentElement.dataset.portal&&(location.hostname===new URL(SITE.url).hostname||location.hostname==='localhost');
+export const SITE={ api:'https://bcjxkpurktjrbzepuikb.supabase.co', key:'sb_publishable_-P700T0RyDXUNqvUxmGOSA_9Hv2ZF6S', url:'https://ldeezzytv.github.io/stacked-bag/',
+  pass:'' };   // the Stripe payment link for the Club Pass. While this is empty the whole Tour is free
+// Accounts and parties work on any address the site is hosted at. The copy for game portals leaves them out.
+export const live=()=>!document.documentElement.dataset.portal;
+export const address=()=>live()?location.origin+location.pathname.replace(/index\.html$/,''):SITE.url;
+export const channel=(...a)=>sb?.channel(...a), drop=c=>sb?.removeChannel(c);
 export let me=null;                       // {id, email, name, face}. name is missing until they pick one
 let sb=null, tell=()=>{};
 const oops=(m,code)=>Object.assign(Error(m),{code});
@@ -14,10 +17,12 @@ export async function init(onChange){
   const {data:{session}}=await sb.auth.getSession(); if(session) await load(session.user);
   sb.auth.onAuthStateChange((ev,s)=>{ if(ev==='SIGNED_OUT'&&me){me=null;tell('out')} });
 }
-async function load(u){ const p=check(await sb.from('profiles').select('name,face').eq('id',u.id).maybeSingle()); me={id:u.id,email:u.email,...(p||{})}; return me }
+async function load(u){ const [p,pass]=await Promise.all([sb.from('profiles').select('name,face').eq('id',u.id).maybeSingle(),owns(u.id)]); me={id:u.id,email:u.email,...(check(p)||{}),pass}; return me }
+const owns=async id=>!!(await sb.from('passes').select('user_id').eq('user_id',id).maybeSingle()).data;
+export async function checkPass(){ if(me&&!me.pass) me.pass=await owns(me.id); return !!me?.pass }
 
 export async function signUp({email,password,name,face}){
-  const {data,error}=await sb.auth.signUp({email,password});
+  const {data,error}=await sb.auth.signUp({email,password,options:{emailRedirectTo:address()}});
   if(error){ const c=error.code||''; throw oops(c==='user_already_exists'||/already registered/i.test(error.message)?'That email already has an account. Log in instead.':c==='weak_password'?'Pick a longer password, at least 8 characters.':/not authorized|rate limit|sending/i.test(error.message)?'Sign-ups are not switched on yet. Try again soon.':error.message,c) }
   if(!data.session) return 'confirm';
   me={id:data.user.id,email}; await saveProfile(name,face,true); return 'in';
