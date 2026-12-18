@@ -13,13 +13,13 @@ async function flush(){
 export function step(s){ if(!v?.did||v.did.includes(s)) return; v.did.push(s); try{keep();flush()}catch(e){} }
 // The first, second and third hole anyone finishes, in any mode
 export const hole=()=>{ const n=v?.did?.filter(s=>/^h\d/.test(s)).length; if(n<3) step('h'+(n+1)) };
-// Where a new visitor came from. Challenge and party links count as 'link'. Posts carry a tag like ?from=reddit,
+// Where a new visitor came from. Challenge, invite (?r=) and party links count as 'link'. Posts carry a tag like ?from=reddit,
 // and if someone drops the tag we fall back to the site that sent them. Only these names are kept; anything else is 'site'.
 export const DOORS=['friends','dles','reddit','tiktok','ig','yt','discord','hn','itch','x','fb'];
 const SENT={'reddit.com':'reddit','tiktok.com':'tiktok','instagram.com':'ig','youtube.com':'yt','youtu.be':'yt','discord.com':'discord','news.ycombinator.com':'hn','itch.io':'itch','t.co':'x','x.com':'x','twitter.com':'x','facebook.com':'fb'};
 export function doorOf(search='',ref=''){
   const q=new URLSearchParams(search), from=(q.get('from')||'').toLowerCase();
-  if(q.has('party')||q.has('vs')) return 'link'; if(DOORS.includes(from)) return from;
+  if(q.has('party')||q.has('vs')||q.has('r')) return 'link'; if(DOORS.includes(from)) return from;
   try{ const h=new URL(ref).hostname.replace(/^(www|m|old|l|lm)\./,''); for(const [k,d] of Object.entries(SENT)) if(h===k||h.endsWith('.'+k)) return d }catch(e){}
   return 'site';
 }
