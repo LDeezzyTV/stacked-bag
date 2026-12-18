@@ -26,7 +26,7 @@ const listOf=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
 /* ---------- What this browser remembers ---------- */
 const blank=()=>({daily:null,tour:null,lastDone:null,streak:0,played:0,bestDaily:null,bestPoints:0,bestHoles:0,bestTour:0,history:[],tricks:{},tiers:{},best:null});
 const SAVED=[...Object.keys(blank()),'seen'];
-let D={...blank(),owner:null,sound:true,fast:false,level:'auto',auto:matchMedia('(pointer:coarse)').matches?1:2,seen:false};
+let D={...blank(),owner:null,sound:true,fast:false,pick:true,level:'auto',auto:matchMedia('(pointer:coarse)').matches?1:2,seen:false};
 try{
   const now=localStorage.getItem('stackedbag.v4'), old=JSON.parse(localStorage.getItem('stackedbag.v3')||'null');
   if(now) Object.assign(D,JSON.parse(now)); else if(old) for(const k of ['lastDone','streak','played','owner','sound','fast']) D[k]=old[k]??D[k]; // scores were on another scale before
@@ -129,12 +129,12 @@ function home(){
 function intro(){
   const H=S.hole, W=WEATHER[H.weather], daily=S.mode==='daily'; holeHead();
   const fresh=shown!==JSON.stringify(H); setScene(H); stage.tee(S.pos,{cut:fresh}); stage.hideAim(); stage.overCam();
-  if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p class="dim">${S.party?'Everyone\'s':'Today\'s'} bag is built around these two.</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it<i id="teein"></i></button></div>`);
+  if(daily&&!S.met&&S.n===0) return put('',`<h2>${THEMES[S.plan.theme].name}</h2><p>${S.short?THEMES[S.plan.theme].tip:'Today\'s bag is built around these two.'}</p><div class="stack">${S.crew.map(meet).join('')}<div class="fan">${Object.keys(THEMES[S.plan.theme].cards).slice(0,6).map(id=>fold({id,u:0},null,{tag:'button',attr:`data-do="read" data-k="${id}"`})).join('')}</div><p id="tell" class="dim">Tap a card to see what it does.</p><button class="go" data-do="met">Got it<i id="teein"></i></button></div>`);
   const boss=S.node?.type==='boss', tough=S.node?.type==='elite';
   put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${holesOf()}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
     <div class="stack">${S.cut?`<div class="cut"><span>Beat</span><b>${num(S.cut)}</b><span>points or you lose ${boss?'2 balls':'a ball'}. Score under half that and you lose ${boss?4:2}.</span></div>`:''}
     ${tile(H.weather,W.name,W.text)}${sides(H)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
-    ${!D.seen?`<ul class="first"><li>Pick one club, then add yellow cards. <b>They play in the order you tap them.</b></li><li>Cards with a blue number cost Focus. You get 3 every shot.</li><li>A plain shot is safe but scores small. Combos build the multi.</li><li>Then stop the needle twice: once for distance, once for left and right.</li></ul>`:''}
+    ${D.taught<1?`<ul class="first"><li>You have a hand of cards. White ones are clubs, yellow ones change the shot.</li><li>A plain club is safe but scores small. Stack cards on it to score big.</li><li>Your caddie talks you through the first few shots.</li></ul>`:''}
     <button class="go" data-do="teeoff">Tee off<i id="teein"></i></button></div>`);
 }
 const sides=H=>{ const [l,r]=H.edge.map(e=>e==='out'?'out of bounds':nameOf(H,e)); return tile('wind',l===r?`${l[0].toUpperCase()+l.slice(1)} on both sides`:`${l[0].toUpperCase()+l.slice(1)} left, ${r} right`,`${H.edge.some(e=>e!=='trees')?'Miss wide and it costs you a stroke.':`Miss wide and your next shot loses ${R.COST.trees}.`}${H.path?` There is a cart path down the ${H.path<0?'left':'right'}.`:''}`) };
@@ -142,7 +142,10 @@ function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of 
 
 /* ---------- Playing a hole ---------- */
 const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const backRow=()=>{ const b=R.backSpot(S); return b?`<button class="text" data-do="backup">Back up to ${b.yards} for your ${CARDS[b.club].name} <small>(1 stroke)</small></button>`:'' };
 let peeked=null, tossing=false;      // the card whose text is showing, and whether you are picking cards to swap
+// Your caddie lines up the club that fits, so there is always a sensible shot ready. Cards go on top of it
+function firstClub(){ if(!D.pick) return []; let b=null; for(const c of S.hand.filter(R.isClub)){ const p=R.plan(S,[c.u],{aim:0}); if(!p.ok) continue; const v=(p.wet?900:p.zone==='hole'?-50:p.zone==='green'?0:p.zone==='fairway'?20:45)+p.miss; if(!b||v<b.v) b={u:c.u,v} } return b&&b.v<900?[b.u]:[] }
 const maxClubs=()=>R.has(S,'dale')&&!S.used.dale?2:1, cardBy=u=>S.hand.find(c=>c.u===u);
 // Focus left after playing these cards in this order
 const focusAfter=us=>us.reduce((f,u,i)=>f-R.costOf(cardBy(u))+(i===0&&cardBy(u).id==='quick'?2:0),S.focus);
@@ -152,22 +155,25 @@ function tapped(u){
   if(S.sel.includes(u)){ const us=S.sel.filter(x=>x!==u); while(us.length&&focusAfter(us)<0) us.pop(); return us }
   if(tossing) return [...S.sel,u]; if(d.use) return R.costOf(c)<=S.focus?[u]:null;
   let us=S.sel.filter(x=>!CARDS[cardBy(x).id].use); const clubs=us.filter(x=>R.isClub(cardBy(x)));
-  us=R.isClub(c)&&clubs.length>=maxClubs()?us.map(x=>x===clubs.at(-1)?u:x):[...us,u]; return focusAfter(us)>=0?us:null;      // a second club takes the first one's place
+  if(c.id==='quick') return [u,...us]; us=R.isClub(c)&&clubs.length>=maxClubs()?us.map(x=>x===clubs.at(-1)?u:x):[...us,u]; return focusAfter(us)>=0?us:null;      // a second club takes the first one's place
 }
 function playing(){
   const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
-  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],['Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'0':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
-    <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span id="focus"></span><span id="score"></span></div>
+  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
+    <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span><small>Focus</small><span id="focus"></span></span><span><small>This hole</small><span id="score"></span></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
-    <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${again()}`);
-  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; tossing=false; update(); if(daily) startClock();
+    <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${backRow()}${again()}`);
+  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; tossing=false; if(!S.sel.length) S.sel=firstClub(); if(shotSeen!==S.key+S.seed+S.n+S.done+'.'+S.shots){ shotSeen=S.key+S.seed+S.n+S.done+'.'+S.shots; D.taught++ } update(); if(daily) startClock();
 }
+// The first few shots come with a word from your caddie
+let shotSeen=''; D.taught??=D.played||D.history.length?9:0;
+const COACH=['',"I've picked you a club. Tap <b>Hit it</b>, then tap twice to stop the needle in the white.","Now tap a <b>yellow card</b> to add it to the shot. The blue number is what it costs, and you get 3 Focus a shot.","The <b>red number</b> is your multi. Combos push it up, and points × multi is what the hole scores.","Hate your cards? <b>Swap</b> them. You get 2 swaps a hole."];
 // Where the multi comes from, apart from the trick shots that get their own tag
 const bits=a=>(a||[]).map(([n,v,k])=>`${k?'×'+mult(v):signed(+v.toFixed(2))} ${/^\d/.test(n)?'for ':''}${esc(n)}`), why=p=>bits(p.from.filter(f=>!p.tricks.some(t=>TRICKS[t].name===f[0]))).join(', ');
 function update(){
   if(!$('say')) return; const p=tossing?{ok:false,why:''}:R.plan(S,S.sel), H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
   for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':tossing?'×':i+1; c.classList.toggle('poor',i<0&&!tapped(+c.dataset.u)) } $('hand').classList.toggle('toss',tossing);
-  for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'' }
+  for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'Aim' }
   const hit=$('hit'); hit.disabled=busy||!(tossing||p.ok||(use&&!broke)); hit.textContent=tossing?'Keep my hand':use?'Use it':'Hit it'; hit.className=tossing?'alt':'go';
   const sw=$('swap'); sw.disabled=busy||!S.swaps||(tossing&&!S.sel.length); sw.className=tossing?'go':'alt'; sw.textContent=tossing?`Swap ${S.sel.length||''}`.trim():`Swap (${S.swaps})`;
   const say=$('say');
@@ -188,8 +194,8 @@ function update(){
   $('score').innerHTML=`${p.ok&&p.flips&&!fog?'<u>plus a coin flip</u>':''}<i class="pts">${num(pts)}</i><i class="x">×</i><i class="mul">${mult(x)}</i>${pv?.home?`<b class="${S.cut?(pv.total>=S.cut?'good':'bad'):''}">${num(pv.total)}</b>`:''}`;
   // Tier, trick shots and the last card you tapped float over the course
   const short=peeked!=null&&!tossing&&!S.sel.includes(peeked)&&cardBy(peeked)&&!CARDS[cardBy(peeked).id].dead?Math.max(0,-(CARDS[cardBy(peeked).id].use?S.focus-R.costOf(cardBy(peeked)):focusAfter([...S.sel.filter(x=>!CARDS[cardBy(x).id].use),peeked]))):0, news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=peeked!=null&&S.hand.find(c=>c.u===peeked), pills=p.ok&&!fog&&!p.wet?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
-  $('float').innerHTML=busy?'':(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}${short?` <u>You need ${short} more.</u>`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'')+(p.ok&&!fog&&why(p)?`<div class="why">${why(p)}</div>`:'');
-  strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
+  $('float').innerHTML=busy?'':(COACH[D.taught]&&!tip?`<div class="tip coach">${face(S.crew[0]||'bob')}<span>${COACH[D.taught]}</span></div>`:'')+(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}${short?` <u>You need ${short} more.</u>`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'')+(p.ok&&!fog&&why(p)?`<div class="why">${why(p)}</div>`:'');
+  strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry,R.touchy(S)))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
   [...$('crew').children].forEach((b,i)=>b.classList.toggle('on',!!p.ok&&p.by.includes(b.dataset.tip==='uma'?R.crewOf(S)[i]:b.dataset.tip)));
 }
 // The hole from above, tee on the left. Up is left of you. Numbers are yards from your ball to whatever is on your line
@@ -202,7 +208,7 @@ function strip(p,fog){
   if(H.path) h+=`<path d="M${X(40)} ${Y(H.path*29)}H${X(H.green[0]-25)}" stroke="#d8cfbf" stroke-width="4" stroke-linecap="round"/>`;
   h+=oval({a:H.green[0],b:H.green[1],c:H.gs,w:H.gw},C.green)+H.haz.map(z=>oval(z,C[z.t])).join('')+'</g>';
   const bx=X(S.pos), by=Y(S.side), fx=X(H.pin), fy=Y(H.ps);
-  if(p&&!fog){ const q=p.skipAt||p.kicked||p.to, tx=X(p.to[0]), ty=Y(p.to[1]), bad=p.wet?'#ff5a44':'#ffe27a'; h+=`<path d="M${bx} ${by}Q${(bx+X(q[0]))/2} ${(by+Y(q[1]))/2-(p.curve?p.curve*ky*.9:0)} ${X(q[0])} ${Y(q[1])}${q!==p.to?`L${tx} ${ty}`:''}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/><ellipse cx="${tx}" cy="${ty}" rx="${Math.max(4,10*kx)}" ry="${Math.max(4,Math.abs(R.sideMiss(2,p.carry))*ky)}" fill="${bad}33" stroke="${bad}" stroke-width="1.500"/><circle cx="${tx}" cy="${ty}" r="3" fill="${bad}" stroke="#10241b" stroke-width="1"/>` }
+  if(p&&!fog){ const q=p.skipAt||p.kicked||p.to, tx=X(p.to[0]), ty=Y(p.to[1]), bad=p.wet?'#ff5a44':'#ffe27a'; h+=`<path d="M${bx} ${by}Q${(bx+X(q[0]))/2} ${(by+Y(q[1]))/2-(p.curve?p.curve*ky*.9:0)} ${X(q[0])} ${Y(q[1])}${q!==p.to?`L${tx} ${ty}`:''}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/><ellipse cx="${tx}" cy="${ty}" rx="${Math.max(4,10*kx)}" ry="${Math.max(4,Math.abs(R.sideMiss(2,p.carry,R.touchy(S)))*ky)}" fill="${bad}33" stroke="${bad}" stroke-width="1.500"/><circle cx="${tx}" cy="${ty}" r="3" fill="${bad}" stroke="#10241b" stroke-width="1"/>` }
   h+=`<path d="M${fx} ${fy}v-17" stroke="#fff" stroke-width="2"/><path d="M${fx} ${fy-17}l10 3.800-10 3.800Z" fill="#ff4f3d"/><circle class="own" cx="${bx}" cy="${by}" r="5.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
   // Distances along your line
   const back=S.pos>H.pin, on=z=>{ const t=((z.a+z.b)/2-S.pos)/(H.pin-S.pos||1), s=S.side+(H.ps-S.side)*Math.min(1.2,t)+S.aim*Math.min(1,t); return Math.abs(z.c-s)<z.w }, t=H.haz.filter(z=>(back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos)&&on(z)).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${far(S.pos-z.b)}–${far(S.pos-z.a)}`:`${Math.max(0,far(z.a-S.pos))}–${far(z.b-S.pos)}`,c:N[z.t]})); t.push({x:fx,s:String(R.toFlag(S)),c:'#fff'});
@@ -306,7 +312,7 @@ function tally(then){
   if(S.gaveUp){ $('pts').textContent='0'; box.hidden=true; $('verdict').textContent=`${DAILY.over} over is the limit, so you pick up and move on.`; return end() }
   (async()=>{ const gap=calm||S.counted?0:Math.max(D.fast?60:90,Math.min(D.fast?130:270,(D.fast?1400:2900)/(r.list.length+3))); let p=r.base, m=1, xm=1;
     const pay=async(n,v,f,c,w)=>{ if(run!==counting||!$('pts')) return false; f(); line(n,v,c,w); if(gap) await wait(gap); return run===counting&&$('pts') };
-    if(!await pay(R.scoreName(S.strokes,S.hole.par),num(r.base),()=>{tick('pts',num(p));gap&&sfx.slam()})) return; if(r.flair-r.speed&&!await pay('Flair','+'+num(r.flair-r.speed),()=>{p+=r.flair-r.speed;tick('pts',num(p));gap&&sfx.slam()})) return; if(r.speed&&!await pay('Speed bonus','+'+r.speed,()=>{p+=r.speed;tick('pts',num(p))})) return;
+    if(!await pay(R.scoreName(S.strokes,S.hole.par),num(r.base),()=>{tick('pts',num(p));gap&&sfx.slam()})) return; if(r.flair-r.speed&&!await pay(S.short?'Style points':'Flair','+'+num(r.flair-r.speed),()=>{p+=r.flair-r.speed;tick('pts',num(p));gap&&sfx.slam()})) return; if(r.speed&&!await pay('Speed bonus','+'+r.speed,()=>{p+=r.speed;tick('pts',num(p))})) return;
     for(const [i,[n,v,k,w]] of r.list.entries()) if(!await pay(n,k?'×'+mult(v):signed(+v.toFixed(2)),()=>{ if(k)xm*=v;else m+=v; tick('mul',mult(Math.max(.5,m)*xm)); if(gap) k?sfx.times():sfx.multi(Math.min(i,12)) },k?'times':'',w)) return;
     if(gap) await wait(gap); if(run!==counting||!$('pts')) return; $('mul').textContent=mult(r.x); if(gap){ sfx.slam(); sfx.coin(); if(S.cut) S.beat?sfx.ok():sfx.lose(); if(S.cut?r.total>=3*S.cut:r.total>=5000){ stage.excite?.(1); sfx.crowd(.8) } } S.counted=true; end() })();
 }
@@ -381,12 +387,12 @@ function heard(what,x){
   drawRoom(); if($('plist')) fillList();
 }
 // What just happened to somebody, in a few words
-const tale=({k,v,x})=>k==='wet'?(v==='out'?'is out of bounds':'found the water'):k==='oops'&&MISHAPS[v]?MISHAPS[v].name.replace(/[!.]$/,'').replace(/^You /,'').toLowerCase():k==='in'?`${x?num(x)+' points':'picked up'}${v&&v!=='x'?`, ${R.scoreName(+v.split('/')[0],+v.split('/')[1]).toLowerCase()}`:''}`:k==='tier'&&TIERS[+v]?`${TIERS[+v].name.toLowerCase()} shot, ${x} out`:`${x} yards out`;
+const tale=({k,v,x})=>k==='wet'?(v==='out'?'is out of bounds':'found the water'):k==='oops'&&MISHAPS[v]?MISHAPS[v].name.replace(/[!.]$/,'').replace(/^You /,'').toLowerCase():k==='back'?`took a stroke and backed up`:k==='in'?`${x?num(x)+' points':'picked up'}${v&&v!=='x'?`, ${R.scoreName(+v.split('/')[0],+v.split('/')[1]).toLowerCase()}`:''}`:k==='tier'&&TIERS[+v]?`${TIERS[+v].name.toLowerCase()} shot, ${x} out`:`${x} yards out`;
 function brag(r){ const inn=S.phase==='hole'; Party.shout('shot',inn?{k:'in',v:S.gaveUp?'x':`${S.strokes}/${S.hole.par}`,x:S.result.total}:r.wet?{k:'wet',v:r.zone}:r.oops?{k:'oops',v:r.oops}:r.tier>=3?{k:'tier',v:String(r.tier),x:R.toFlag(S)}:{k:'left',x:R.toFlag(S)}) }
-const report=()=>Party.report({go:S.party.go,n:S.n,st:S.phase==='hole'?'in':S.teed?'play':'tee',pts:S.points,str:S.strokes,out:S.phase==='play'?R.toFlag(S):0,pos:S.phase==='play'?R.here(S):[S.hole.pin,S.hole.ps||0],par:R.toPar(S),h:S.holes.map(h=>h.points)});
+const report=()=>Party.report({go:S.party.go,n:S.n,st:S.phase==='hole'?'in':S.teed?'play':'tee',pts:S.points,str:S.strokes,out:S.phase==='play'?R.toFlag(S):0,pos:S.phase==='play'?R.here(S):[S.hole.pin,S.hole.ps||0],par:R.toPar(S),h:S.holes.map(h=>h.points),s:S.holes.map(h=>h.home?h.strokes:0)});
 // Bring my round to where the room is. Holes I missed count as nothing
 function catchUp(){
-  const r=Party.room; if(r.phase==='lobby'){ S=null; return } if(S?.party?.go!==r.go||S.party.code!==Party.code){ S=R.newDaily(partyKey(Party.code,r.go)); S.party={code:Party.code,go:r.go,holes:r.holes}; save() }
+  const r=Party.room; if(r.phase==='lobby'){ S=null; return } if(S?.party?.go!==r.go||S.party.code!==Party.code){ S=R.newParty(partyKey(Party.code,r.go),{holes:r.holes,easy:r.easy}); S.party={code:Party.code,go:r.go,holes:r.holes}; save() }
   let moved=false; while(S.n<r.hole&&S.n<r.holes-1){ if(S.phase==='play') giveUp(); S.counted=S.teed=S.wait=false; S.met=true; S.left=undefined; R.nextDaily(S); moved=true } if(r.phase==='done'&&S.phase==='play') giveUp(); if(moved){ shut(); save() }
 }
 function giveUp(){ const H=S.hole; S.gaveUp=true; S.phase='hole'; S.strokes=H.par+DAILY.over; S.done++; S.streak=0; S.holes.push({par:H.par,strokes:S.strokes,log:S.log.map(({from,...l})=>l),home:false,points:0,world:H.world,weather:H.weather}) }
@@ -402,12 +408,21 @@ const inRound=()=>Party.people().filter(p=>p.go===Party.room.go), slow=()=>inRou
 function onward(){ const r=Party.room; next=0; Party.move(r.hole<r.holes-1?{hole:r.hole+1}:{phase:'done'}); return 0 }
 const waiting=out=>out.length?`Waiting on ${esc(listOf(out.slice(0,4).map(p=>p.me?'you':p.name)))}.`:Party.room.hole<Party.room.holes-1?'Everyone\'s in. Next hole in a moment.':'Everyone\'s in. Adding it up.';
 // The little scoreboard under your caddies, everyone's ball on the course, and who just did what
-const ranked=()=>inRound().sort((a,b)=>b.pts-a.pts||a.par-b.par);
+/* Every hole has two crowns: fewest strokes, and most points. Ties both get one. So you can win by playing clean or by going off,
+   and one gigantic hole can't decide the whole thing. Most crowns wins, then fewest strokes, then most points. */
+function ranked(){
+  const r=Party.room, a=inRound().map(p=>({...p,crowns:0,low:[],top:[]}));
+  for(let i=0;i<r.holes;i++){ if(!(r.phase==='done'||i<r.hole||a.every(p=>p.h.length>i))) break; const s=Math.min(...a.map(p=>p.s[i]||99)), h=Math.max(...a.map(p=>p.h[i]||0)); for(const p of a){ if(s<99&&p.s[i]===s){ p.crowns++; p.low[i]=1 } if(h>0&&p.h[i]===h){ p.crowns++; p.top[i]=1 } } }
+  return a.sort((x,y)=>y.crowns-x.crowns||x.par-y.par||y.pts-x.pts);
+}
+const CROWN=`<span class="crown">${icon('boss')}</span>`;
 function drawRoom(){
   const r=Party.room, on=r?.phase==='play'&&S?.party&&!S.wait; if(!on){ nearby=[]; $('room').innerHTML=''; stage.setRivals?.([]); return }
-  const a=ranked(), top=a.slice(0,4), me=a.find(p=>p.me); if(a.length<2){ $('room').innerHTML='' } else { if(me&&!top.includes(me)) top[3]=me; $('room').innerHTML=top.map(p=>`<span class="${p.me?'me':''}" style="--c:${p.color}">${face(p.face)}<b>${num(p.pts)}</b><i>${p.n>r.hole||p.st==='in'?'in':p.st==='tee'?'tee':p.out+'y'}</i></span>`).join('') }
+  const a=ranked(), top=a.slice(0,4), me=a.find(p=>p.me); if(a.length<2){ $('room').innerHTML='' } else { if(me&&!top.includes(me)) top[3]=me; $('room').innerHTML=top.map(p=>`<span class="${p.me?'me':''}" style="--c:${p.color}">${face(p.face)}<b>${CROWN}${p.crowns}</b><i>${p.n>r.hole||p.st==='in'?'in':p.st==='tee'?'tee':p.out+'y'}</i></span>`).join('')+toBeat(a) }
   const near=a.filter(p=>!p.me&&p.n===S.n&&p.st==='play'); stage.setRivals?.(near.map(p=>({id:p.id,hole:p.n,at:p.pos,color:p.color}))); dotRivals(near);
 }
+// What the people who are already in have posted on this hole
+const toBeat=a=>{ const i=Party.room.hole, inn=a.filter(p=>!p.me&&p.s.length>i), s=Math.min(...inn.map(p=>p.s[i]||99)), h=Math.max(0,...inn.map(p=>p.h[i]||0)); return inn.length&&S.phase==='play'&&(s<99||h)?`<span class="beat">To beat: ${s<99?many(s,'stroke'):''}${s<99&&h?' or ':''}${h?num(h)+' points':''}</span>`:'' };
 let stripAt=null;
 let nearby=[];
 function dotRivals(a=nearby){ nearby=a; const el=$('strip'), own=el?.querySelector('.own'); if(!own) return; el.querySelector('.rv')?.remove(); if(a.length) own.insertAdjacentHTML('beforebegin',`<g class="rv">${a.map(p=>`<circle cx="${stripAt.X(p.pos[0])}" cy="${stripAt.Y(p.pos[1])}" r="4.5" fill="${p.color}" stroke="#10241b" stroke-width="1.500"/>`).join('')}</g>`) }
@@ -416,20 +431,22 @@ function feed(text,p){ const l={id:rnd(1e9)}; feedLines=[...feedLines.slice(-2),
 const yells=()=>`<div class="yells" role="group" aria-label="Send a reaction">${YELLS.map((e,i)=>`<button data-do="yell" data-k="${i}" aria-label="Send ${e}">${e}</button>`).join('')}</div>`;
 function lobby(){
   heading('Party',`Code ${Party.code}`); menuScene(); const host=Party.isHost(), r=Party.room;
-  put('lobby',`<h2 class="code" aria-label="Code ${[...Party.code].join(' ')}">${Party.code}</h2><button class="alt" data-do="invite">Copy invite</button><ol class="board party" id="plist"></ol>${yells()}<div id="pgo"></div><button class="text" data-do="home">Leave</button>`); fillList();
+  put('lobby',`<h2 class="code" aria-label="Code ${[...Party.code].join(' ')}">${Party.code}</h2><button class="alt" data-do="invite">Copy invite</button><ol class="board party" id="plist"></ol><p id="why"></p>${yells()}<div id="pgo"></div><button class="text" data-do="home">Leave</button>`); fillList();
 }
 function standings(){
   const r=Party.room, over=r.phase==='done', a=ranked(); heading(over?'Final card':`Hole ${r.hole+1} of ${r.holes}`,`Party ${Party.code}`); stage.overCam(); stage.hideAim(); const won=over&&a[0]; if(won&&S.told!==r.go){ S.told=r.go; a[0].me?sfx.win():sfx.ok(); stage.cheer?.(S.crew,true); save() }
-  put('lobby',`<h2 class="big">${won?(won.me?'You win!':esc(won.name)+' wins!'):'Standings'}</h2><p id="pmsg" class="dim">${over?`${num(won?.pts||0)} points over ${r.holes} holes.`:waiting(slow())}</p><ol class="board party" id="plist"></ol>${yells()}<div id="pgo"></div>${over?'<button class="text" data-do="home">Leave</button>':''}`); fillList();
+  put('lobby',`<h2 class="big">${won?(won.me?'You win!':esc(won.name)+' wins!'):'Standings'}</h2><p id="pmsg" class="dim">${over?`${many(won?.crowns||0,'crown')} over ${r.holes} holes.`:waiting(slow())}</p><ol class="board party" id="plist"></ol><p id="why"></p>${yells()}<div id="pgo"></div>${over?'<button class="text" data-do="home">Leave</button>':''}`); fillList();
 }
+const line=p=>{ const r=Party.room, i=r.hole, got=(on,t)=>on?`<em>${t}</em>`:t; return r.phase==='done'?`${overUnder(p.par)}, ${num(p.pts)} points`:p.h.length>i?`${got(p.low[i],p.s[i]?many(p.s[i],'stroke'):'Picked up')}, ${got(p.top[i],num(p.h[i])+' points')}`:p.st==='tee'?'On the tee':`${many(p.str,'stroke')} so far, ${p.out} out` };
+const best=(a,f,t)=>{ const m=Math.max(...a.map(f)), w=a.filter(p=>f(p)===m); return `${esc(listOf(w.map(p=>p.me?'you':p.name)))}, ${t(w[0])}` };
 function fillList(){
   const r=Party.room, host=Party.isHost(), lob=r.phase==='lobby', a=lob?Party.people():ranked(), boss=Party.people()[0];
-  $('plist').innerHTML=a.map((p,i)=>`<li class="${p.me?'me':''}"><b>${lob?'':i+1}</b><span style="--c:${p.color}" class="ring">${face(p.face)}</span><span>${esc(p.name)}${p.host?'<small>host</small>':''}</span><span>${lob?'':r.phase==='done'?overUnder(p.par):p.n>r.hole||p.st==='in'?(p.h[r.hole]?'+'+num(p.h[r.hole]):'0'):p.st==='tee'?'On the tee':`${many(p.str,'stroke')}, ${p.out} out`}</span><b>${lob?'':num(p.pts)}</b></li>`).join('');
-  const html=lob?(host?`<div class="tabs"><button data-do="holes" data-k="3" aria-selected="${r.holes===3}">3 holes</button><button data-do="holes" data-k="5" aria-selected="${r.holes===5}">5 holes</button></div><button class="go" data-do="start">${a.length<2?'Start on my own':`Start with ${a.length} players`}</button>`:`<p class="dim mid">${r.holes} holes. Waiting for ${esc(boss.name)} to start.</p>`)
+  $('plist').innerHTML=a.map((p,i)=>`<li class="${p.me?'me':''} ${lob?'lob':''}"><b>${lob?'':i+1}</b><span style="--c:${p.color}" class="ring">${face(p.face)}</span><span>${esc(p.name)}${p.host?'<small>host</small>':''}</span><span>${lob?'':line(p)}</span><b>${lob?'':CROWN+p.crowns}</b></li>`).join(''); $('why').innerHTML=lob?'<b>Two crowns on every hole:</b> one for fewest strokes, one for most points. Most crowns wins.':r.phase==='done'?`<b>Lowest round:</b> ${best(a,p=>-p.par,p=>overUnder(p.par).toLowerCase())}<br><b>Most points:</b> ${best(a,p=>p.pts,p=>num(p.pts))}`:'Crowns go to the fewest strokes and the most points.';
+  const html=lob?(host?`<div class="tabs"><button data-do="holes" data-k="3" aria-selected="${r.holes===3}">3 holes</button><button data-do="holes" data-k="5" aria-selected="${r.holes===5}">5 holes</button></div><div class="tabs"><button data-do="easy" data-k="1" aria-selected="${r.easy}">Easygoing</button><button data-do="easy" data-k="0" aria-selected="${!r.easy}">Wild weather</button></div><button class="go" data-do="start">${a.length<2?'Start on my own':`Start with ${a.length} players`}</button>`:`<p class="dim mid">${r.holes} holes, ${r.easy?'easygoing':'wild weather'}. Waiting for ${esc(boss.name)} to start.</p>`)
     :r.phase==='done'?`<div class="row even"><button class="go" data-do="sharewin">Copy results</button>${host?'<button class="alt" data-do="start">Play again</button>':''}</div>${host?'':`<p class="dim mid">${esc(boss.name)} can start another one.</p>`}`
     :host?`<button class="${slow().length?'alt':'go'}" data-do="onward">${slow().length?'Don\'t wait for them':r.hole<r.holes-1?'Next hole':'Final card'}</button>`:''; if($('pgo').dataset.h!==html){ $('pgo').innerHTML=html; $('pgo').dataset.h=html } fit();
 }
-const partyText=()=>`Stacked Bag party, ${Party.room.holes} holes\n`+ranked().map((p,i)=>`${['🥇','🥈','🥉'][i]||' '+(i+1)+'.'} ${p.name} ${num(p.pts)}`).join('\n')+'\n'+Net.address();
+const partyText=()=>`Stacked Bag party, ${Party.room.holes} holes\n`+ranked().map((p,i)=>`${['🥇','🥈','🥉'][i]||' '+(i+1)+'.'} ${p.name}: ${p.crowns} 👑 (${overUnder(p.par).toLowerCase()}, ${num(p.pts)} points)`).join('\n')+'\n'+Net.address();
 
 /* ---------- The Club Pass: the first course is free, the rest of the Tour is for members ---------- */
 const locked=()=>!!SITE.pass&&!Portal.ads()&&!Net.me?.pass&&S.act>=1;
@@ -480,17 +497,17 @@ function bagSheet(){ const a=sorted(S.bag); sheet(`<h2>Your bag</h2><p class="di
 function pickSheet(title,text,f,act){ sheet(`<h2>${title}</h2><p class="dim">${text}</p><div class="bag">${sorted(S.bag.filter(f)).map(c=>fold(c,flat(),{tag:'button',attr:`data-do="choosecard" data-u="${c.u}"`})).join('')}</div><p id="tell">Tap a card.</p><button class="go" id="sure" data-do="${act}" disabled>Pick a card</button><button class="text" data-do="shut">Never mind</button>`) }
 function caddieSheet(id){ const sell=S.mode==='tour'&&['shop','map','draft','loot','rest'].includes(S.phase); sheet(`<div class="meet">${face(id)}<span><h2>${CREW[id].name}</h2><span>${CREW[id].text}</span></span></div><div class="row even"><button class="go" data-do="shut">Done</button>${sell?`<button class="alt" data-do="sell" data-who="${id}">Sell for $${R.sellPrice(id)}</button>`:''}</div>`) }
 function trickSheet(){ const n=Object.keys(D.tricks).length, all=Object.keys(TRICKS).length; sheet(`<h2>Trick shots</h2><p class="dim">${n===all?'You have hit every one. Respect.':`You have hit ${n} of ${all}. Pull one off and it adds to the multi every time.`}</p><ul class="tricks">${Object.entries(TRICKS).map(([id,t])=>`<li class="${D.tricks[id]?'got':''}"><span><b>${t.name}</b>${t.text}</span><em>+${t.m}</em>${D.tricks[id]?`<small>Hit ${D.tricks[id]===1?'once':num(D.tricks[id])+' times'}</small>`:''}</li>`).join('')}</ul><h3>How rare was that?</h3><p>Every shot gets a rating from how much multi it earns. The rarer it is, the more flair it pays.</p><div class="ladder">${TIERS.map((t,i)=>`<div>${tierTag(i)}<span>${t.flair?`+${num(t.flair)} flair`:'No bonus'}</span><b>${D.tiers[i]?num(D.tiers[i]):'—'}</b></div>`).join('')}</div>${CLOSE}`) }
-function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot ${R.COST.rough} yards, sand costs ${R.COST.sand}, trees cost ${R.COST.trees}. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Bad hand? Tap Swap, pick the cards you hate and get new ones. You get ${R.SWAPS} swaps a hole.</li>
+function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one club, then stack yellow cards on it. <b>They play in the order you tap them</b>, so Smash then Turbo goes further than Turbo then Smash.</li><li>A blue number is what a card costs in Focus. You get ${R.FOCUS} Focus every shot.</li><li>Green cards work on their own. Pick one and tap Use it before you swing.</li><li>Land on the green and you putt out. Within 5 yards of the flag takes one putt, anywhere else on it takes two.</li><li>Rough costs your next shot ${R.COST.rough} yards, sand costs ${R.COST.sand}, trees cost ${R.COST.trees}. Water and out of bounds cost a penalty stroke and that shot scores nothing.</li><li>Close to the flag but every club is too long? You can take a stroke and back up to where one fits.</li><li>Bad hand? Tap Swap, pick the cards you hate and get new ones. You get ${R.SWAPS} swaps a hole.</li>
   <li>Cards you can't play right now are faded out. Tapping a different club trades it for the one you picked.</li></ul>
   <h3>Points × multi</h3><p>Your score on the hole plus flair makes the points. Combos, trick shots and caddies make the multi. Hitting a plain club at the flag is safe but small. Slice into Hook, wind up then Unload, or stack everything on one swing and it gets silly. Every stroke over par cuts the hole in half again.</p>
   <h3>The swing</h3><p>Once you pick your cards you stop the needle twice. The first is distance, the second is left or right. Both dead centre is a perfect swing and adds to your multi. Miss badly and you are in the trees, the water or out of bounds, and something stupid might happen to your ball on the way. More cards make it faster, and the weather messes with it.</p>
   <h3>Left and right</h3><p>The arrows aim you 10 or 20 yards off the flag. Use them to go around trouble, or to make room for a shot that bends. A Slice bends right and a Hook bends left, so one after the other goes straight.</p>
   <h3>The daily</h3><p>Five hard holes, one try, and everyone gets the same bag, caddies, wind and weather. You have ${DAILY.clock} seconds to pick each shot, and seconds you don't use are worth points. Try to beat the house pro.</p>
-  ${live()?`<h3>Party</h3><p>Send a link and everyone plays the same holes at the same time, with the same cards and the same clock. You can see where their balls end up and how they're scoring. Most points at the end wins. Up to ${Party.MAX} people.</p>`:''}
+  ${live()?`<h3>Party</h3><p>Send a link and everyone plays the same holes at the same time, with the same cards and the same clock. You can see where their balls end up and how they're scoring. Every hole has two crowns, one for the fewest strokes and one for the most points, and the most crowns wins. Up to ${Party.MAX} people.</p>`:''}
   <h3>The Tour</h3><p>Every hole has a score to beat, and it keeps climbing. Miss it and you lose a ball. Run out and you're done. Holes pay cash and cards, tough holes pay a caddie, and you can hold five caddies at once. No timer.</p>
   <h3>Weather</h3><ul class="list">${Object.entries(WEATHER).filter(([,w])=>w.wild).map(([k,w])=>`<li><b>${w.name}.</b> ${w.text}</li>`).join('')}</ul>${CLOSE}`) }
 const LEVELS={auto:'Auto',0:'Low',1:'Medium',2:'High'};
-function settingsSheet(){ const t=(k,n,s)=>`<button class="set" role="switch" aria-checked="${!!D[k]}" data-do="toggle" data-k="${k}"><span>${n}<small>${s}</small></span><i></i></button>`; sheet(`<h2>Settings</h2>${t('sound','Sound','Swings, splashes and thunder')}${t('fast','Fast mode','Quicker swings, ball flight and scoring')}<div class="set col"><span>Graphics<small>Low saves battery. Auto steps down if things get choppy</small></span><div class="tabs">${['auto',0,1,2].map(k=>`<button data-do="level" data-k="${k}" aria-selected="${String(D.level)===String(k)}">${LEVELS[k]}</button>`).join('')}</div></div>${CLOSE}`) }
+function settingsSheet(){ const t=(k,n,s)=>`<button class="set" role="switch" aria-checked="${!!D[k]}" data-do="toggle" data-k="${k}"><span>${n}<small>${s}</small></span><i></i></button>`; sheet(`<h2>Settings</h2>${t('pick','Caddie picks a club','Every shot starts with the club that fits')}${t('sound','Sound','Swings, splashes and thunder')}${t('fast','Fast mode','Quicker swings, ball flight and scoring')}<div class="set col"><span>Graphics<small>Low saves battery. Auto steps down if things get choppy</small></span><div class="tabs">${['auto',0,1,2].map(k=>`<button data-do="level" data-k="${k}" aria-selected="${String(D.level)===String(k)}">${LEVELS[k]}</button>`).join('')}</div></div>${CLOSE}`) }
 const TABS={day:'Today',all:'All time',tour:'The Tour',mine:'Mine'};
 async function boardSheet(tab){
   tab=typeof tab==='string'?tab:live()?'day':'mine'; const mine=D.history.slice(-30).reverse();
@@ -538,9 +555,10 @@ const DO={
   quit(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to give up';return}shut();act({t:'quit'});go()},
   met(){S.met=true;go()}, read(b){const d=CARDS[b.dataset.k];for(const c of panel.querySelectorAll('.fan .card'))c.setAttribute('aria-pressed',c===b);$('tell').textContent=d.name+': '+about({id:b.dataset.k})+(d.cost?` Costs ${d.cost} Focus.`:'');fit();sfx.tap()},
   teeoff(){S.teed=true;D.seen=true;sfx.ok();go()},
-  party:()=>doorSheet(), start(){Party.move({phase:'play',go:Party.room.go+1,hole:0})}, onward:()=>onward(), holes(b){Party.move({holes:+b.dataset.k});sfx.tap()}, relobby(){Party.move({phase:'lobby'})}, yell(b){const e=+b.dataset.k;Party.shout('yell',{e});feed(YELLS[e],Party.people().find(p=>p.me));sfx.tap()},
+  party:()=>doorSheet(), start(){Party.move({phase:'play',go:Party.room.go+1,hole:0})}, onward:()=>onward(), holes(b){Party.move({holes:+b.dataset.k});sfx.tap()}, easy(b){Party.move({easy:b.dataset.k==='1'});sfx.tap()}, relobby(){Party.move({phase:'lobby'})}, yell(b){const e=+b.dataset.k;Party.shout('yell',{e});feed(YELLS[e],Party.people().find(p=>p.me));sfx.tap()},
   async invite(b){const t=`Play Stacked Bag with me right now\n${Net.address()}?party=${Party.code}`;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it in your chat.')}catch(e){sheet(`<h2>Send them this</h2><textarea id="copytext" readonly aria-label="Party link">${esc(t)}</textarea>${CLOSE}`);$('copytext').select()}},
   buy(){ if(!Net.me?.name) return accountSheet(); location.href=SITE.pass+(SITE.pass.includes('?')?'&':'?')+'client_reference_id='+Net.me.id },
+  backup(b){ if(busy) return; if(!b.dataset.sure){ b.dataset.sure=1; b.innerHTML='Tap again: that\'s 1 stroke'; return sfx.tap() } if(!R.backUp(S)) return; const n=R.toFlag(S); S.msg=['Backed up',`${n} yards left from the fairway. That cost a stroke.`]; toast('Backed up','One stroke, clean lie.'); sfx.ok(); if(S.party) Party.shout('shot',{k:'back',x:n}); save(); playing() },
   next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over')finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
   hire(b){const id=b.dataset.who;if(S.crew.length>=TOUR.maxCrew){offerPending=id;render();return}act({t:'hire',id});sfx.ok();go()},
   fire(b){const id=offerPending;if(act({t:S.phase==='shop'?'buycrew':'hire',id,fire:b.dataset.who}))sfx.ok();offerPending=null;go()}, unpend(){offerPending=null;render()}, skip(){act({t:'skip'});go()}, leave(){act({t:'leave'});go()},
@@ -564,7 +582,7 @@ function leave(){ if(Party.code) goHome(); Object.assign(D,blank(),{owner:null})
 function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
-  if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=[]; sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
+  if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=firstClub(); sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
   if(b.dataset.tip){ if(busy) return; const id=b.dataset.tip; sfx.tap(); if(S.phase==='play'&&S.teed) return toast(CREW[id].name,CREW[id].text,'',2400); return caddieSheet(id) }
   if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; const u=+b.dataset.u, us=tapped(u); if(!us){ peeked=u; update(); sfx.buzzy(); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); return } const on=us.includes(u); S.sel=us; peeked=on&&!tossing&&CARDS[cardBy(u).id].text?u:null; on?sfx.lift():sfx.drop(); update(); return }
   const f=DO[b.dataset.do]; if(f&&!(busy&&b.dataset.do!=='shut')){ if(!['shut','toggle','level','tell','read','choosecard','node','peek'].includes(b.dataset.do)) sfx.tap(); f(b) }

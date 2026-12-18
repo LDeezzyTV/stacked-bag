@@ -175,11 +175,13 @@ export const MISHAPS = {
 };
 export const levelOf = off => ({0:0,5:1,10:2,20:3})[Math.abs(off)];
 // How far offline a bad tap sends it: longer shots miss bigger
-export const sideMiss = (d,carry) => Math.sign(d)*five([0,5,15,35][Math.abs(d)]*(carry>=180?1:carry>=80?.7:.4));
+export const sideMiss = (d,carry,touch) => Math.sign(d)*five([0,5,15,35][Math.abs(d)]*(carry>=180?1:carry>=80||touch?.7:.4));
+// Touch shots: near the green you get the right club now, so the swing itself asks more of you
+export const touchy = S => !!S.short&&S.shots>0&&toFlag(S)<=100;
 // Everything the app needs to draw the two swing meters for this shot
 export function swingOf(S,us){
   const p=plan(S,us), W=WEATHER[S.hole.weather].swing||{}, n=us.length-1, big=p.clean>=200, easy=(1+.6*count(S,'stella'))*(1+p.sight), k=(W.pure||1)*easy, w=crossNow(S);
-  return {...W, pure:Math.min(.14,Math.max(.022,(big?.042:p.clean<=80?.06:.05)-.003*n)*k), pass:Math.max(560,((big?800:930)-38*n)*(W.pass||1)), cross:w, mid:.5+w*(S.hole.weather==='gale'?.07:.05)};
+  return {...W, pure:Math.min(.14,Math.max(.022,(big?.042:touchy(S)?.036:p.clean<=80?.06:.05)-.003*n)*k), pass:Math.max(560,((big?800:touchy(S)?790:930)-38*n)*(W.pass||1)), cross:w, mid:.5+w*(S.hole.weather==='gale'?.07:.05)};
 }
 
 /* ---------- Seeded dice: the same seed always gives the same hole, cards and wind ---------- */
@@ -258,8 +260,24 @@ function deal(S){
     const from=S.deck.some(isClub)?S.deck:S.pile, k=from.findIndex(isClub);
     if(k>=0){ const club=from.splice(k,1)[0], out=S.hand.pop(); if(out) S.pile.push(out); S.hand.push(club); S.fresh=S.fresh.filter(u=>u!==out?.u).concat(club.u) }
   }
-  sortHand(S.hand); charge(S);
+  shortGame(S); sortHand(S.hand); charge(S);
 }
+/* Holding nothing but clubs that are too long is bad luck, not difficulty. So your caddie trades the longest club in your hand for
+   whichever one left in your bag fits best. Rounds that started before this rule came in don't get it. */
+const SHORT = {day:'2026-12-19',run:1797621520661}, CLOSE = 100, OVER = DAILY.over;
+const lieCost = S => { const z=zoneAt(S.hole,...here(S)); return easyLie(S,z)?0:(COST[z]||0)*(S.hole.boss==='thick'?2:1) };
+function shortGame(S){
+  if(!S.short||toFlag(S)>200) return; const want=toFlag(S)+lieCost(S), off=c=>Math.abs(yardsOf(S,c).v-want), mine=S.hand.filter(isClub); if(!mine.length||mine.some(c=>toFlag(S)<=CLOSE?off(c)<=10:yardsOf(S,c).v<=want+15)) return;
+  let best=null; for(const from of [S.deck,S.pile]) for(const c of from) if(isClub(c)&&(!best||off(c)<off(best.c))) best={c,from}; if(!best||off(best.c)>=Math.min(...mine.map(off))) return;
+  const out=mine.sort((a,b)=>yardsOf(S,b).v-yardsOf(S,a).v||a.u-b.u)[0]; best.from.splice(best.from.indexOf(best.c),1); lift(S,out.u); S.pile.push(out); S.hand.push(best.c); S.fresh=S.fresh.filter(u=>u!==out.u).concat(best.c.u);
+}
+/* Or take a stroke and back up, to where a clean swing with your shortest club finds the green. Not the hole: it's a way out, not a gift. */
+export function backSpot(S){
+  if(!S.short||S.phase!=='play'||!S.shots||toFlag(S)>CLOSE||S.strokes+2>S.hole.par+OVER) return null; const H=S.hole, club=S.hand.filter(isClub).sort((a,b)=>yardsOf(S,a).v-yardsOf(S,b).v||a.u-b.u)[0]; if(!club) return null;
+  let best=null; for(let y=H.green[0]-5;y>=0;y-=5){ if(zoneAt(H,y,0)!=='fairway') continue; const T={...S,pos:y,side:0}; if(toFlag(T)<=toFlag(S)) continue; if(toFlag(T)>270) break; const p=plan(T,[club.u],{aim:0}); const off=Math.abs(p.miss-10); if(p.ok&&p.zone==='green'&&p.miss>=5&&(!best||off<best.off)) best={at:[y,0],off,yards:toFlag(T),club:club.id} }
+  return best;
+}
+export function backUp(S){ const b=backSpot(S); if(!b) return false; S.moves?.push({t:'back'}); [S.pos,S.side]=b.at; S.strokes++; S.aim=0; S.sel=[]; S.fresh=[]; S.backs=(S.backs||0)+1; return true }
 function more(S,n){ S.fresh=[]; S.sel=[]; for(let i=0;i<n&&S.hand.length<9;i++){ const c=drawCard(S); if(!c) break; S.hand.push(c); S.fresh.push(c.u) } sortHand(S.hand) }
 const cardsOf = (S,us) => us.map(u=>S.hand.find(c=>c.u===u)).filter(Boolean);
 const lift = (S,u) => S.hand.splice(S.hand.findIndex(c=>c.u===u),1)[0];
@@ -322,7 +340,7 @@ export function plan(S,us,{off=0,dir=0,aim=S.aim||0}={},real=false){
   const carry=y; if(x.orbit&&y>=500){ laps=Math.floor(y/500); y=Math.max(5,y%500); x.m+=2*laps*x.orbit; x.why(2*laps*x.orbit,laps>1?laps+' laps':'A lap') }
   // Where it goes. e = yards past the flag along your line, l = yards right of that line
   const D=toFlag(S), dy=H.pin-S.pos, ds=H.ps-S.side, len=root(dy,ds), uy=len<1?1:dy/len, us1=len<1?0:ds/len, bad=levelOf(off)+Math.abs(dir);
-  let e=y-D, l=aim+x.curve+(x.ids.includes('finder')?0:sideMiss(wx==='eclipse'?-dir:dir,carry)), oops=null, hit=null;
+  let e=y-D, l=aim+x.curve+(x.ids.includes('finder')?0:sideMiss(wx==='eclipse'?-dir:dir,carry,touchy(S))), oops=null, hit=null;
   const spot=()=>[Math.round(H.pin+uy*e-us1*l),Math.round(H.ps+us1*e+uy*l)];
   if(real&&bad&&roll(S,'oops')<(Math.abs(dir)===3||levelOf(off)===3||bad>=4?.75:bad===3||has(S,'carla')?.45:0)){
     const list=Object.keys(MISHAPS).filter(k=>!MISHAPS[k].in||MISHAPS[k].in.includes(H.world)); oops=list[Math.floor(roll(S,'which')*list.length)]; const M=MISHAPS[oops]; hit=spot();
@@ -391,15 +409,15 @@ export const scoreName = (s,par) => s===0?'Free hole':s===1?'Hole in one':({'-3'
 export const basePoints = (s,par) => { const d=s-par; return s<=1?2000:d<=-3?1200:d===-2?600:d===-1?280:d===0?100:d===1?40:0 };
 export function scoreHole(S){
   const H=S.hole, d=S.strokes-H.par, home=!S.gaveUp, under=home&&d<0, list=[]; let m=S.multi, xm=S.xm;
-  const add=(n,v)=>{v=r2(v);if(v){list.push([n,v]);m+=v}}, times=(n,v)=>{list.push([n,v,'x']);xm*=v}, base=home?basePoints(S.strokes,H.par):0, daily=S.mode==='daily';
+  const add=(n,v)=>{v=r2(v);if(v){list.push([n,v]);m+=v}}, times=(n,v)=>{list.push([n,v,'x']);xm*=v}, base=home?basePoints(S.strokes,H.par):0, daily=S.mode==='daily', plain=daily&&S.short;   // plain = short games only pay for things you can see coming
   const speed=daily?S.log.reduce((a,l)=>a+Math.round(l.sec),0):0;
   S.log.forEach((l,i)=>{ if(l.tier<0) return; const n=`Shot ${i+1}: `+(l.tricks?.length?l.tricks.map(t=>TRICKS[t].name).join(', '):TIERS[l.tier].name); const why=k=>l.from?.filter(f=>!!f[2]===k); if(l.m) list.push([n,l.m,undefined,why(false)]); if(l.xm!==1) list.push([n,l.xm,'x',why(true)]) });
   if(home){
-    if(WEATHER[H.weather].wild&&under) add('Beat the '+WEATHER[H.weather].name.toLowerCase(),.5);
-    if(d<=0&&S.log.some(l=>l.zone==='water'||l.zone==='out')) add('Comeback',.5);
-    const swung=S.log.filter(l=>!l.late&&!l.ahead), perfect=swung.filter(l=>l.off===0&&l.dir===0).length, shanks=swung.filter(l=>levelOf(l.off)===3||Math.abs(l.dir)===3).length; if(perfect) add(perfect>1?perfect+' perfect swings':'Perfect swing',.5*perfect); if(shanks) add(shanks>1?shanks+' shanks':'Shank',-.5*shanks);
+    if(!plain&&WEATHER[H.weather].wild&&under) add('Beat the '+WEATHER[H.weather].name.toLowerCase(),.5);
+    if(!plain&&d<=0&&S.log.some(l=>l.zone==='water'||l.zone==='out')) add('Comeback',.5);
+    const swung=S.log.filter(l=>!l.late&&!l.ahead), perfect=swung.filter(l=>l.off===0&&l.dir===0).length, shanks=swung.filter(l=>levelOf(l.off)===3||Math.abs(l.dir)===3).length; if(perfect) add(perfect>1?perfect+' perfect swings':'Perfect swing',.5*perfect); if(shanks&&!plain) add(shanks>1?shanks+' shanks':'Shank',-.5*shanks);
     if(H.boss) add('Beat '+BOSSES[H.boss].name,1);
-    if(under&&S.streak) add(`On a heater, ${S.streak+1} in a row`,.25*S.streak*(1+2*count(S,'hank')));
+    if(!plain&&under&&S.streak) add(`On a heater, ${S.streak+1} in a row`,.25*S.streak*(1+2*count(S,'hank')));
     for(const id of crewOf(S)) HOOKS[id]?.hole?.(S,v=>add(CREW[id].name,v),v=>times(CREW[id].name,v));
     if(d>0) times(`${d} over par`,.5**d);
   }
@@ -413,26 +431,36 @@ export function preview(S,p){
 }
 
 /* ---------- The daily: three hard holes and a bag built around one idea ---------- */
+// tip = how to win with this bag, in one breath. clubs and basics replace the usual ones
 export const THEMES = {
-  slice:{name:'Slice City',crew:['bob','lou'],cards:{slice:4,hook:3,banana:1,echo:1,waggle:1}}, charge:{name:'Fully Charged',crew:['chuck','carl'],cards:{windup:4,twin:1,unload:3,coil:1,waggle:1}},
-  power:{name:'Full Send',crew:['fay','gus'],cards:{rocket:2,turbo:2,orbit:2,smash:2,half:1,stinger:1}}, skip:{name:'Skipping Stones',crew:['skip','dee'],cards:{skimmer:2,juice:2,aim:1,showboat:2,top:1,back:1}},
-  precise:{name:'Dead Eye',crew:['meg','penny'],cards:{aim:2,juice:2,laser:1,tap:1,top:1,back:1,showboat:1,loyal:1}}, combo:{name:'Chain Reaction',crew:['connie','tina'],cards:{quick:2,echo:2,ladder:2,walkoff:2,tip:1,top:1}},
-  purist:{name:'The Purist',crew:['moe','wendy'],cards:{stinger:2,aim:1,zen:1,faithful:2,finder:1,juice:1}}, gamble:{name:'High Rollers',crew:['lonnie','norma'],cards:{hero:3,glass:1,slam:1,gimme:1,showboat:2,juice:1}},
-  trouble:{name:'Troublemakers',crew:['sandy','dee'],cards:{showboat:2,bank:1,juice:1,walkoff:1,top:1,back:1,echo:1,turbo:1}}, encore:{name:'Encore',crew:['eddie','barb'],cards:{smash:3,echo:2,turbo:2,waggle:1,walkoff:1,back:1}}
+  slice:{name:'Slice City',tip:'Slices score big but bend right. Play a Hook straight after one and it flies true.',crew:['bob','lou'],cards:{slice:4,hook:3,banana:1,echo:1,waggle:1}}, charge:{name:'Fully Charged',tip:'Windups save up Charge, even between holes. Spend it all at once with Unload.',crew:['chuck','carl'],cards:{windup:5,twin:1,unload:3,waggle:1}},
+  power:{name:'Full Send',tip:'Distance is points. Add yards first, then multiply them with Turbo or Rocket.',crew:['fay','gus'],pars:[4,5,4,5,4],cards:{rocket:2,turbo:2,smash:3,juice:1,half:1,stinger:1}}, skip:{name:'Skipping Stones',tip:'Every shot bounces off water. Aim across it, because every skip scores.',crew:['skip','dee'],cards:{skimmer:2,juice:2,aim:1,showboat:2,top:1,back:1}},
+  precise:{name:'Dead Eye',tip:'Stop within 5 yards of the flag and it drops in. Wedges score extra.',crew:['meg','penny'],cards:{aim:2,juice:2,laser:1,tap:1,top:1,back:1,showboat:1,loyal:1}}, combo:{name:'Chain Reaction',tip:'Stack 4 or more cards on one shot. You get 5 Focus every shot to do it.',crew:['connie','tina'],cards:{quick:2,echo:2,ladder:2,walkoff:2,top:2}},
+  purist:{name:'The Purist',tip:'Keep it simple. A club with nothing on it goes further and scores big.',crew:['moe','wendy'],clubs:{loyal:2,finder:1,iron9:1,hybrid:1,iron7:1},basics:{half:1,choke:1,back:1,top:1},cards:{juice:2,aim:1}}, gamble:{name:'High Rollers',tip:'Wild weather pays extra here. Hero ball is a coin flip for triple.',crew:['lonnie','norma'],cards:{hero:3,slam:1,gimme:1,showboat:2,juice:2}},
+  trouble:{name:'Troublemakers',tip:'Stop right next to sand or water on purpose. The closer the better.',crew:['sandy','dee'],cards:{showboat:2,bank:1,juice:1,walkoff:1,top:1,back:1,echo:1,turbo:1}}, encore:{name:'Encore',tip:'The last card you add counts twice, so finish with your best one.',crew:['eddie','barb'],cards:{smash:3,echo:2,turbo:2,waggle:1,walkoff:1,back:1}}
 };
-const DAILY_CLUBS = {driver:1,wood3:1,hybrid:1,iron5:2,iron7:2,iron9:1,wedge:2,lob:2,chip:1}, DAILY_BASICS = {smash:1,choke:1,half:1,nudge:1,top:1};
+const CLUBS = {driver:1,wood3:1,hybrid:1,iron5:1,iron7:2,iron9:2,wedge:2,lob:2,chip:2};   // what everybody carries in a daily or a party
+const DAILY_CLUBS = {driver:1,wood3:1,hybrid:1,iron5:2,iron7:2,iron9:1,wedge:2,lob:2,chip:1}, DAILY_BASICS = {smash:1,choke:1,half:1,nudge:1,top:1};   // DAILY_CLUBS is the bag from the very first daily
+const bagFor = t => { const T=THEMES[t], c={...CLUBS}; for(const k in T.clubs) c[k]=(c[k]||0)+T.clubs[k]; return bagOf(c,T.basics||DAILY_BASICS,T.cards) };
 const bagOf = (...sets) => { let u=0; return sets.flatMap(s=>Object.entries(s).flatMap(([id,n])=>Array.from({length:n},()=>({id,u:u++})))) };
 const starter = () => bagOf(Object.fromEntries(Object.keys(CARDS).filter(k=>CARDS[k].n).map(k=>[k,CARDS[k].n])));
 export const dayNumber = key => { const [y,m,d]=key.split('-').map(Number); return Math.max(1,Math.round((Date.UTC(y,m-1,d)-Date.UTC(2026,11,18))/864e5)+1) };
 export function dailyPlan(key){
   const r=dice('day3-'+key), all=Object.keys(THEMES), n=dayNumber(key), theme=shuffle([...all],dice('themes'+Math.floor((n-1)/all.length)))[(n-1)%all.length];
   const worlds=shuffle(Object.keys(WORLDS),r).slice(0,DAILY.holes), seen=[], order=shuffle([3,4,4,5,pick([3,4,5],r)],r);
-  const holes=worlds.map((w,i)=>{ const ok=WORLDS[w].weather.filter(x=>WEATHER[x].wild&&!seen.includes(x)), weather=pick(ok.length?ok:WORLDS[w].weather,r); seen.push(weather); return {world:w,weather,par:order[i],tight:true} });
+  const holes=worlds.map((w,i)=>{ const ok=WORLDS[w].weather.filter(x=>WEATHER[x].wild&&!seen.includes(x)), weather=pick(ok.length?ok:WORLDS[w].weather,r); seen.push(weather); return {world:w,weather,par:key>=SHORT.day&&THEMES[theme].pars?.[i]||order[i],tight:true} });
   return {n,theme,crew:THEMES[theme].crew,holes};
 }
 export function newDaily(key){
-  const P=dailyPlan(key), S={v:4,rv:VERSION,mode:'daily',key,n:0,done:0,crew:[...P.crew],plan:P,holes:[],points:0,streak:0,cash:0,moves:[]};
-  S.bag=bagOf(DAILY_CLUBS,DAILY_BASICS,THEMES[P.theme].cards); dailyHole(S); return S;
+  const P=dailyPlan(key), S={v:4,rv:VERSION,mode:'daily',key,n:0,done:0,crew:[...P.crew],plan:P,holes:[],points:0,streak:0,cash:0,short:key>=SHORT.day,moves:[]};
+  S.bag=S.short?bagFor(P.theme):bagOf(DAILY_CLUBS,DAILY_BASICS,THEMES[P.theme].cards); dailyHole(S); return S;
+}
+/* A party plays a daily from a made-up date, so everyone gets the same one. Easy keeps to bags and weather you can pick up as you go. */
+const EASY = {themes:['slice','power','precise','skip','gamble','purist'],weather:['clear','rain','snow','heat','aurora','gale']};
+export function newParty(key,{holes=5,easy=true}={}){
+  const S=newDaily(key), r=dice('party-'+key), P=S.plan; if(easy&&!EASY.themes.includes(P.theme)) P.theme=pick(EASY.themes,r);
+  P.crew=THEMES[P.theme].crew; P.holes=P.holes.map((h,i)=>{ const ok=easy?WORLDS[h.world].weather.filter(w=>EASY.weather.includes(w)):0; return {...h,par:THEMES[P.theme].pars?.[i]||h.par,weather:easy?(i&&ok.length?pick(ok,r):'clear'):h.weather,tight:!easy||i>1} }).slice(0,holes);
+  S.crew=[...P.crew]; S.charge=0; S.bag=bagFor(P.theme); dailyHole(S); return S;
 }
 function dailyHole(S){ const h=S.plan.holes[S.n], seed='d3-'+S.key+'-'+S.n; S.hole=genHole(dice(seed),h.par,h); teeUp(S,seed,S.bag) }
 export function nextDaily(S){ S.n++; if(S.n>=DAILY.holes) S.phase='over'; else dailyHole(S) }
@@ -444,10 +472,11 @@ export const rankOf = (points,house) => RANKS.filter(r=>points>=r[0]*house).at(-
 const swingOk = m => [-20,-10,-5,0,5,10,20].includes(m.off)&&[-3,-2,-1,0,1,2,3].includes(m.dir)&&AIMS.includes(m.aim);
 // One shot, swap or used card from a saved list of moves. Throws if it wasn't possible.
 function step(S,m,opt){
+  if(m.t==='back'){ if(!backUp(S)) throw Error('not possible'); return }
   const us=m.t==='use'?[m.u]:m.u; if(S.phase!=='play'||!Array.isArray(us)||!us.length||new Set(us).size!==us.length||us.some(u=>!S.hand.some(c=>c.u===u))) throw Error('card not in hand'); if(m.t==='hit'&&!swingOk(m)) throw Error('bad swing');
   if(!(m.t==='swap'?swap(S,us):m.t==='use'?useCard(S,m.u):play(S,us,opt).ok)) throw Error('not possible');
 }
-const PLAYS = ['hit','swap','use'];
+const PLAYS = ['hit','swap','use','back'];
 // Replays a finished daily from its moves. The score server uses this so nobody can make up a score.
 export function replay(key,moves){
   if(!Array.isArray(moves)||moves.length>400) throw Error('bad moves'); const S=newDaily(key);
@@ -476,7 +505,7 @@ export function genMap(seed,act){
   return {world,rows};
 }
 export function newTour(seed){
-  const S={v:4,rv:VERSION,mode:'tour',seed,act:0,row:-1,lane:null,done:0,crew:[],bag:starter(),balls:TOUR.balls,cash:TOUR.cash,holes:[],points:0,streak:0,removals:0,path:[],moves:[]};
+  const S={v:4,rv:VERSION,mode:'tour',seed,act:0,row:-1,lane:null,done:0,crew:[],bag:starter(),balls:TOUR.balls,cash:TOUR.cash,holes:[],points:0,streak:0,removals:0,path:[],short:!(+String(seed).split('-')[1]<SHORT.run),moves:[]};
   S.nextU=S.bag.length; S.map=genMap(seed,0); S.phase='draft'; S.offer=crewOffer(S,3); S.why='start'; return S;
 }
 const tag = S => S.seed+'-'+S.act+'-'+S.row;

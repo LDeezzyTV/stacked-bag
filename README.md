@@ -41,6 +41,13 @@ The swing is two taps, one for distance and one for direction, each scored 0 (pe
 ## Party
 Friends open a link and play the same holes at the same time. `js/party.js` runs the room over Supabase's live channels and the screens are in `js/app.js`. Nothing is stored. A party round is a normal daily built from the party code.
 
+Every hole has two crowns, one for the fewest strokes and one for the most points. Ties both get one, and the most crowns wins. If you change how a round plays, bump `VERSION` in `js/party.js` so nobody joins from an old page.
+
+## When every club is too long
+Inside 200 yards the caddie trades your longest club for one from your bag that fits. Inside 100 you can also take a stroke and back up. Both are in `js/rules.js` under Dealing. They start with the December 19, 2026 daily, so older scores still check out.
+
+The score server needs the same rules. `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
+
 ## The Club Pass
 The first course of the Tour is free and the pass opens the rest. It is **off** while `SITE.pass` in `js/online.js` is empty, so the whole Tour is free. To turn it on:
 1. Move off GitHub Pages first. Its rules don't allow selling things. Cloudflare Pages works: connect this repo, leave the build command empty and set the output folder to `/`.

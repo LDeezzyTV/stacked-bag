@@ -140,7 +140,6 @@ export class Stage{
     this.golfer=makeGolfer(); this.golfer.rotation.y=Math.PI/2; this.team=new T.Group(); this.crewGroup=new T.Group(); this.team.add(this.golfer,this.crewGroup); s.add(this.team);
     this.ball=new T.Mesh(new T.SphereGeometry(.17,28,20),new T.MeshStandardMaterial({color:'#ffffff',roughness:.3,emissive:'#ffffff',emissiveIntensity:.18})); this.ball.castShadow=true; s.add(this.ball);
     this.trail=new T.InstancedMesh(new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.6,fog:false,blending:T.AdditiveBlending,depthWrite:false}),26); this.trail.frustumCulled=false; this.trail.count=0; this.trailPts=[]; s.add(this.trail);
-    this.dots=new T.InstancedMesh(new T.SphereGeometry(1,14,10),new T.MeshBasicMaterial({color:'#ffffff',fog:false,toneMapped:false}),34); this.dots.frustumCulled=false; this.dots.visible=false; s.add(this.dots);
     // Other people's balls in a party, each with an arrow over it
     this.rivals=new T.InstancedMesh(merge([part(new T.SphereGeometry(.17,16,12),W,[0,.17,0]),part(new T.ConeGeometry(.2,.46,14),W,[0,1.15,0],[Math.PI,0,0])]),new T.MeshBasicMaterial({vertexColors:true,fog:false,toneMapped:false}),12); this.rivals.setColorAt(0,col('#fff')); this.rivals.frustumCulled=false; this.rivals.count=0; this.rivalList=[]; s.add(this.rivals);
     this.mark=new T.Group(); const rm=new T.MeshBasicMaterial({color:'#ffe27a',fog:false,toneMapped:false,transparent:true,side:T.DoubleSide});
@@ -171,7 +170,7 @@ export class Stage{
   }
   post(){ if(this.level<2){ this.comp=null; return } const rt=new T.WebGLRenderTarget(4,4,{type:T.HalfFloatType,samples:4}); this.comp=new EffectComposer(this.r,rt); this.comp.addPass(new RenderPass(this.s,this.cam)); this.bloom=new UnrealBloomPass(new T.Vector2(4,4),.34,.55,.86); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.grade=new ShaderPass(GRADE); this.comp.addPass(this.grade) }
   /* ---------- Size and quality ---------- */
-  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const pr=Math.max(.8,Math.min(devicePixelRatio||1,2,Math.sqrt([7e5,1.1e6,3.4e6][this.level]/(w*h)))*this.res); this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
+  resize(){ const w=this.canvas.clientWidth||390,h=this.canvas.clientHeight||700; this.w=w; this.h=h; const dpr=devicePixelRatio||1, pr=Math.max(Math.min(dpr,1.5),Math.min(dpr,2,Math.sqrt([7e5,1.1e6,3.4e6][this.level]/(w*h)))*this.res); /* never blurrier than 1.5, however slow the phone */ this.r.setPixelRatio(pr); this.r.setSize(w,h,false); if(this.comp){ this.comp.setPixelRatio(pr); this.comp.setSize(w,h); this.bloom.resolution.set(w*pr/2,h*pr/2) } this.frameView() }
   // Auto graphics: draw fewer pixels before giving up any detail
   setRes(v){ if(v===this.res) return; this.res=v; this.resize() }
   // px = how much of the bottom the cards take up, solid = how much of that you can't see through
@@ -360,13 +359,13 @@ export class Stage{
   /* ---------- Showing the shot before it happens ---------- */
   arc(a,b,carry,t,lift=1){ const A=this.arcA||(this.arcA=new T.Vector3()); A.lerpVectors(a,b,t); A.y+=4*Math.min(20,2+carry*K*.17)*lift*t*(1-t); return A }
   showAim(from,p,hidden){
-    const a=this.at(from), end=this.at(p.skipAt??p.to), c=p.wet?'#ff5a44':p.zone==='green'||p.zone==='hole'?'#ffe27a':'#ffffff'; a.y+=.2; end.y+=.2; const o=new T.Object3D(), n=34;
-    for(let i=0;i<n;i++){ const t=(i+.5)/n; o.position.copy(this.arc(a,end,p.carry,t)); const s=.07+o.position.distanceTo(this.eyeTo)*.0042; o.scale.setScalar(hidden&&t>.28?0:s); o.updateMatrix(); this.dots.setMatrixAt(i,o.matrix) }
-    this.dots.instanceMatrix.needsUpdate=true; this.dots.material.color.set(c); this.dots.visible=true;
+    const a=this.at(from), end=this.at(p.skipAt??p.to), c=p.wet?'#ff5a44':p.zone==='green'||p.zone==='hole'?'#ffe27a':'#ffffff'; a.y+=.2; end.y+=.2; this.aimPts=[]; this.lineC=c; for(let i=0;i<26;i++){ const t=(i+.7)/26; if(!hidden||t<.28) this.aimPts.push(this.arc(a,end,p.carry,t).clone()) }
     const to=this.at(p.to); this.mark.position.copy(to); this.mark.userData.k=clamp(to.distanceTo(this.eyeTo)/22,1,4.5); this.mark.userData.ring.material.color.set(c); this.mark.userData.beam.material.uniforms.c.value.set(c); this.mark.visible=!hidden; if(p.stray){ this.stray.position.copy(to); this.stray.position.y+=.35; this.stray.rotation.set(-Math.PI/2,0,-this.head); this.stray.scale.set(p.stray[1]*K,p.stray[0]*K,1) } this.stray.visible=!hidden&&!!p.stray;
   }
   setRivals(a){ this.rivalList=a.map(q=>({...q,now:this.rivalList.find(w=>w.id===q.id&&w.hole===q.hole)?.now})) }
-  hideAim(){ this.dots.visible=this.mark.visible=this.stray.visible=false }
+  // The aiming line is drawn over the picture, not in it, so it stays sharp when the 3D is turned down
+  drawLine(){ const el=this.lineEl??=document.getElementById('aimline'); if(!el) return; let d=''; if(this.aimPts){ this.cam.updateMatrixWorld(); for(const p of this.aimPts){ const v=this.v3??=new T.Vector3(); v.copy(p).project(this.cam); if(v.z<1&&Math.abs(v.x)<1.1&&Math.abs(v.y)<1.2) d+=`M${((v.x*.5+.5)*this.w).toFixed(1)} ${((-v.y*.5+.5)*this.h).toFixed(1)}h.01` } } if(d===this.lineWas) return; this.lineWas=d; for(const q of el.children) q.setAttribute('d',d); el.style.setProperty('--line',this.lineC||'#fff') }
+  hideAim(){ this.aimPts=null; this.mark.visible=this.stray.visible=false }
 
   /* ---------- Movement ---------- */
   tween(ms,f=()=>{},free){ return new Promise(done=>{ if(this.calm&&!free){f(1);done();return} this.tweens.add({t:0,ms,f,done}) }) }
@@ -412,12 +411,13 @@ export class Stage{
     // lightning and shooting stars
     if(this.mood.bolts&&!this.calm){ this.nextBolt??=t+3; if(t>this.nextBolt){ this.flash=.55; this.nextBolt=t+6+Math.random()*8; this.onBolt?.() } } this.flash=Math.max(0,this.flash-dt*2.2); this.sky.material.uniforms.flash.value=this.flash*.5; this.hemi.intensity=this.hemiBase+this.flash*2;
     if(this.mood.shooting&&!this.calm&&!this.meteor.visible&&Math.random()<dt*.7&&this.bitList.length<60){ const p=new T.Vector3(cp.x+(Math.random()-.5)*130,52+Math.random()*26,cp.z-110), v=new T.Vector3(-30,-13,0); for(let i=0;i<14;i++) this.bitList.push({p:p.clone().addScaledVector(v,-i*.018),v:v.clone(),s:.5*(1-i/15),c:col(i<4?'#fff3c8':'#ff9a4a'),life:1.1,spin:0}) }
+    this.drawLine();
     // the sun's shadow follows the action
     const c=this.follow==='over'?this.lookTo:b; this.sun.target.position.set(Math.round(c.x/3)*3,Math.round(c.y/3)*3,Math.round(c.z/3)*3-7);   // in steps, so still shadows stay still
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir,55);
   }
   // Get every shader ready in the background before the first frame is shown
-  async warm(){ this.stray.visible=this.mark.visible=this.dots.visible=true; try{ if(this.comp) this.r.setRenderTarget(this.comp.readBuffer); await this.r.compileAsync?.(this.s,this.cam) }catch(e){} this.r.setRenderTarget(null); this.hideAim() }
+  async warm(){ this.stray.visible=this.mark.visible=true; try{ if(this.comp) this.r.setRenderTarget(this.comp.readBuffer); await this.r.compileAsync?.(this.s,this.cam) }catch(e){} this.r.setRenderTarget(null); this.hideAim() }
   draw(){
     this.pickTrees(); const r=this.r, S=r.shadowMap, n=this.tick=(this.tick||0)+1, moving=this.tweens.size||this.bitList.length||this.eye.distanceToSquared(this.eyeTo)>.02;
     S.autoUpdate=false; if(n<4||n%(moving?2:6)===0) S.needsUpdate=true;   // nobody notices shadows running at half speed, or slower while the golfer waits
