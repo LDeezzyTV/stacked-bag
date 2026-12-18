@@ -216,3 +216,16 @@ language sql stable security invoker set search_path = '' as $$
 $$;
 revoke execute on function public.weekly_board(date) from public;
 grant execute on function public.weekly_board(date) to anon, authenticated;
+
+-- Bring 3 friends: each new browser that arrives on someone's link and plays counts once.
+create table if not exists public.referrals (friend text primary key check (char_length(friend) between 8 and 64), ref text not null check (ref ~ '^[a-z0-9]{8}$'), at timestamptz not null default now());
+create index if not exists referrals_ref on public.referrals (ref);
+alter table public.referrals enable row level security;
+create or replace function public.credit_friend(p_ref text, p_friend text) returns void language sql security definer set search_path = '' as $$
+  insert into public.referrals (friend, ref) select p_friend, p_ref where p_ref ~ '^[a-z0-9]{8}$' and char_length(p_friend) between 8 and 64 on conflict (friend) do nothing
+$$;
+create or replace function public.friend_count(p_ref text) returns integer language sql stable security definer set search_path = '' as $$
+  select count(*)::int from public.referrals where ref = p_ref
+$$;
+revoke execute on function public.credit_friend(text, text), public.friend_count(text) from public;
+grant execute on function public.credit_friend(text, text), public.friend_count(text) to anon, authenticated;

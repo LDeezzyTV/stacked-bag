@@ -427,7 +427,9 @@ export class Stage{
   }
   // How excited everyone is: 0 nothing, 1 wild
   excite(v){ this.cheerT=Math.max(this.cheerT,v) }
-  setTrail(tier){ this.trail.material.color.set(['#ffffff','#e9fbff','#9fe0ff','#ffb13d','#ff5a2a','#ff5fe0'][Math.max(0,tier)]); this.trailBig=1+Math.max(0,tier)*.42 }
+  // The Gold ball: a reward for bringing friends. It only changes how the ball looks
+  setBall(look){ this.ballLook=look; const m=this.ball.material, g=look==='gold'; m.color.set(g?'#ffc933':'#ffffff'); m.emissive.set(g?'#8a5a00':'#ffffff'); m.emissiveIntensity=g?.5:.18; m.metalness=g?.65:0; m.roughness=g?.24:.3 }
+  setTrail(tier){ this.trail.material.color.set(this.ballLook==='gold'&&tier<2?'#ffe27a':['#ffffff','#e9fbff','#9fe0ff','#ffb13d','#ff5a2a','#ff5fe0'][Math.max(0,tier)]); this.trailBig=1+Math.max(0,tier)*.42 }
   // Where a yard mark is on screen, for labels
   spot(y,lift=0){ const v=this.at(y); v.y+=lift; v.project(this.cam); return {x:(v.x+1)/2*this.w,y:(1-v.y)/2*this.h,behind:v.z>1} }
 }

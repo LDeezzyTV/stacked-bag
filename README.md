@@ -111,5 +111,8 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 - The shot isn't replayed on a server, so a determined cheater could post a fake distance. Delete odd rows by hand if that happens.
 - Shared scores end with `?vs=p<number>.<score × 100>.<name>`, and daily scores with `?vs=<number>.<points>.<name>`.
 
+## Bring 3 friends
+Every link a player shares carries `r=<code>`, their own 8-letter code kept in localStorage (`stackedbag.ref`). A browser that opens a link with `r=` and has never played remembers it, and once it plays anything (a pin shot, a daily or a Tour) it is counted once through `credit_friend()`. `friend_count()` returns how many friends a code has brought. At 3 the player's ball turns gold. It only changes how the ball looks.
+
 ## The address
 The game lives at https://stackedbag.app. The domain is registered at Cloudflare, and its DNS points at GitHub Pages (four A records for `@` and a `www` CNAME to `ldeezzytv.github.io`, all grey cloud / DNS only). The `CNAME` file in this repo tells GitHub Pages to serve it there, and the old github.io address redirects. `SITE.url` in `js/online.js` must match, or player counts stop.

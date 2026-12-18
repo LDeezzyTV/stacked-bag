@@ -26,3 +26,5 @@ const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{metho
 export const online=()=>live();
 export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,p_dy:r.at[0],p_ds:r.at[1],p_name:name||null});
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
+// Bring friends: this browser came in on someone's link, and how many came in on yours
+export const credit=ref=>rpc('credit_friend',{p_ref:ref,p_friend:sid()}), friends=ref=>rpc('friend_count',{p_ref:ref});
