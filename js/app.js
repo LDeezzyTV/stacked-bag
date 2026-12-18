@@ -39,7 +39,7 @@ const veteran=o=>!!o&&(o.rk>=Rook.ROUNDS||!o.rk&&!!(o.played||o.seen||o.daily||o
 if(D.all==null&&veteran(D)) D.all=true; const open=()=>!!D.all;
 const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.res=1; D.auto=touch?1:2 }   // older versions could push a phone up to desktop graphics
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
-let S=null, busy=false, picked=null;                       // S is the game on screen, or null on the menu
+let S=null, busy=false, picked=null, pend=null;   // pend: a Tour pick waiting for its confirm button                       // S is the game on screen, or null on the menu
 const keep=()=>{ try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
 const save=()=>{ if(S?.practice){ D.past=S; return keep() } if(S?.rookie){ D.rook=S; keep(); return cloud() } if(S?.party){ remember(); report(); return keep() } if(S) D[S.mode]=S; keep(); cloud() };
 const holesOf=()=>S?.party?S.party.holes:S?.rookie?Rook.HOLES:DAILY.holes;
@@ -101,7 +101,7 @@ const tierTag=t=>`<em class="tier t${t}">${TIERS[t].name}</em>`;
 const marks=h=>h.log.map(l=>`<i class="t${l.tier<0?'x':l.tier}" title="${l.tier<0?'Lost ball':TIERS[l.tier].name}"></i>`).join('');
 let toastT; function toast(big,small='',cls='',ms=1500){ const t=$('toast'); t.className=''; void t.offsetWidth; t.innerHTML=`<b>${esc(big)}</b>`+(small?`<span>${small.includes('<')?small:esc(small)}</span>`:''); t.style.setProperty('--ms',ms+'ms'); t.className='show '+cls; clearTimeout(toastT); toastT=setTimeout(()=>{t.className='';t.textContent=''},calm?1800:ms) }
 const untilNext=()=>{ const m=Math.ceil((DAY-Date.now()%DAY)/6e4); return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m' };
-const put=(cls,html)=>{ panel.className=cls; panel.innerHTML=html; panel.scrollTop=0; $('top').className=cls==='home'?'home':''; fit() };
+const put=(cls,html)=>{ pend=null; panel.className=cls; panel.innerHTML=html; panel.scrollTop=0; $('top').className=cls==='home'?'home':''; fit() };
 const houses={}, house=k=>houses[k]??=R.houseScore(k);
 // Working out the house pro's round takes a moment, so it happens off to the side
 const houseLater=k=>houses[k]!=null?Promise.resolve(houses[k]):new Promise(ok=>{ try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{houses[k]=e.data;w.terminate();ok(e.data)}; w.onerror=()=>setTimeout(()=>ok(house(k)),400); w.postMessage(k) }catch(e){ setTimeout(()=>ok(house(k)),400) } });
@@ -185,7 +185,7 @@ function tapped(u){
 function playing(){
   if(S.plain) return easy();
   const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
-  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
+  put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}${fxRow()}
     <svg id="strip" aria-hidden="true"></svg><div id="math" aria-live="polite"></div><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span><small>Focus</small><span id="focus"></span></span><span><small>This hole</small><span id="score"></span></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
     <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${backRow()}${again()}`);
@@ -321,7 +321,7 @@ async function shoot(us,o){
     const left=R.toFlag(S), lie=R.zoneAt(S.hole,...R.here(S)), cost=R.COST[lie]*(S.hole.boss==='thick'?2:1), pal=R.easyLie(S,lie), next=pal?`${CREW[pal].name} gets you out clean.`:`Your next shot loses ${cost}.`;
     S.msg=r.wet?[r.zone==='water'?`In the ${nameOf(H,'water')}`:'Out of bounds',r.free?'No penalty. Hit again from the same spot.':'Hit again from the same spot.']:{fairway:['Fairway',left+' yards left.'],rough:['In the rough',left+' left. '+next],sand:['In the sand',left+' left. '+next], trees:[`In the ${nameOf(H,'trees')}`,left+' left. '+next],crater:['In a crater',left+' left. '+next]}[lie]||['Back on the tee',''];
     if(r.event?.t==='quake'){ toast('Earthquake!',`The flag moved ${Math.abs(r.event.step)} yards ${r.event.step<0?'closer to the tee':'further out'}.`); sfx.rumble(); const go=stage.rumble(); setScene(S.hole); await go; S.msg[1]=`The flag moved. ${left} left.${cost&&!r.wet?' '+next:''}` }
-    if(r.event?.t==='meteor'){ sfx.meteor(); const spot=r.event.at??r.event.splash??[Math.min(S.hole.oob-5,S.pos+30+rnd(60)),rnd(60)-30]; await stage.meteorHit(spot,{splash:r.event.splash!=null,onHit:()=>{sfx.boom();setScene(S.hole);stage.ball&&(stage.ball.visible=true)}}); if(r.event.at) S.msg[1]+=' New crater ahead.' } if(r.oops&&MISHAPS[r.oops].focus) S.msg[1]+=' 1 less Focus this shot.'
+    if(r.event?.t==='meteor'){ sfx.meteor(); const spot=r.event.at??r.event.splash??[Math.min(S.hole.oob-5,S.pos+30+rnd(60)),rnd(60)-30]; await stage.meteorHit(spot,{splash:r.event.splash!=null,onHit:()=>{sfx.boom();setScene(S.hole);stage.ball&&(stage.ball.visible=true)}}); if(r.event.at) S.msg[1]+=' New crater ahead.' } if(r.oops&&MISHAPS[r.oops].focus){ S.msg[1]+=' 1 less Focus this shot.'; S.dazedAt=S.key+S.done+'.'+S.shots; S.dazedBy=MISHAPS[r.oops].name }
   } else { if(S.mode==='tour'){ D.bestHoles=Math.max(D.bestHoles,S.done); D.bestTour=Math.max(D.bestTour,S.points) } if(!S.rookie&&S.result.total>(D.best?.points||0)) D.best={points:S.result.total,world:S.hole.world,mode:S.mode} }
   if(S.phase!=='play'&&!S.gaveUp){ const good=S.result.under; stage.burst([H.pin,H.ps],'win',good?80:24); good?sfx.win():sfx.ok(); if(good) stage.cheer(S.crew,true); await wait(calm?0:(good?600:300)/stage.speed) } else if(S.phase!=='play') sfx.lose();
   if(S.party) brag(r); busy=false; save(); render();
@@ -437,6 +437,25 @@ function shareText(){
   const v=rival(S.plan.n), st=streak(), me=tag(Net.me?.name), dare=v?S.points>=v.p?`\nBeat ${v.name}'s ${num(v.p)} 😤`:`\nLost to ${v.name} by ${num(v.p-S.points)}`:'';
   return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})${st>1?`  🔥${st}`:''}\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+dare+`\nThink you can beat me?${url}?vs=${S.plan.n}.${S.points}${me?'.'+encodeURIComponent(me):''}`;
 }
+
+/* ---------- Tour picks: tap to choose, then confirm. Nothing locks in by accident ---------- */
+const LOCK={hire:n=>`Hire ${n}`,take:n=>`Take ${n}`,buycrew:(n,c)=>`Buy ${n} for ${c}`,buycard:(n,c)=>`Buy ${n} for ${c}`,choose:n=>n,drink:n=>n,fire:n=>`Send ${n} home`,skip:(n,c,b)=>b.textContent.trim()};
+function lockIn(b){
+  for(const x of panel.querySelectorAll('.picked')) x.classList.remove('picked'); b.classList.add('picked'); pend=b; sfx.lift();
+  const name=b.querySelector('b')?.textContent.trim()||b.textContent.trim(), cost=b.querySelector('.cost')?.textContent.trim()||'';
+  let bar=$('lockbar'); if(!bar){ panel.insertAdjacentHTML('beforeend','<div id="lockbar"><button class="go" id="lockin"></button></div>'); bar=$('lockbar') } $('lockin').textContent=LOCK[b.dataset.do](name,cost,b); fit();
+}
+/* ---------- What's working against you (and for you) on this shot ---------- */
+function effects(){
+  const H=S.hole, out=[]; if(!H) return out;
+  if(H.boss&&BOSSES[H.boss]) out.push({bad:1,n:BOSSES[H.boss].name,t:BOSSES[H.boss].text});
+  if(H.weather&&H.weather!=='clear'&&WEATHER[H.weather]) out.push({w:1,n:WEATHER[H.weather].name,t:WEATHER[H.weather].text});
+  if(S.on){ const k=R.perkOf(S.on); if(k) out.push({bad:k.bad?1:0,n:k.name,t:k.text}) }
+  if(S.dazedAt===S.key+S.done+'.'+S.shots) out.push({bad:1,n:S.dazedBy,t:'1 less Focus this shot.'});
+  if(S.shots){ const lie=R.zoneAt(H,...R.here(S)), cost=(R.COST[lie]||0)*(H.boss==='thick'?2:1); if(cost&&!R.easyLie(S,lie)) out.push({bad:1,n:{rough:'In the rough',sand:'In the sand',trees:'In the trees',crater:'In a crater'}[lie]||'Bad lie',t:`This shot loses ${cost} yards.`}) }
+  return out;
+}
+const fxRow=()=>{ const a=effects(); return a.length?`<div id="fx">${a.map((e,i)=>`<button class="fx ${e.bad?'bad':e.w?'wx':'good'}" data-do="fx" data-i="${i}">${e.bad?'▼ ':e.w?'':'▲ '}${esc(e.n)}</button>`).join('')}</div>`:'' };
 
 /* ---------- Closest to the pin: one swing a day ---------- */
 let pinStats=null;
@@ -759,7 +778,7 @@ const DO={
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(b){if(!open()&&!b?.dataset.sure&&!fits(D.tour))return gate('tour');shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, pin(){shut();pinStart()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
@@ -801,6 +820,9 @@ document.addEventListener('click',e=>{
   if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=firstClub(); sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
   if(b.dataset.tip){ if(busy) return; const id=b.dataset.tip; sfx.tap(); if(S.phase==='play'&&S.teed) return toast(CREW[id].name,CREW[id].text,'',2400); return caddieSheet(id) }
   if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; ghost=null; const u=+b.dataset.u, us=tapped(u); if(!us){ peeked=u; update(); sfx.buzzy(); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); return } const on=us.includes(u); S.sel=us; peeked=on&&!tossing&&CARDS[cardBy(u).id].text?u:null; on?sfx.lift():sfx.drop(); update(); return }
+  if(b.id==='lockin'){ const t=pend; pend=null; $('lockbar')?.remove(); if(t?.isConnected&&!busy){ sfx.tap(); DO[t.dataset.do](t) } return }
+  if(S?.mode==='tour'&&LOCK[b.dataset.do]&&!busy&&b!==pend){ lockIn(b); return }   // first tap picks, the confirm button (or a second tap) locks it in
+  if(b===pend){ pend=null; $('lockbar')?.remove() }
   const f=DO[b.dataset.do]; if(f&&!(busy&&b.dataset.do!=='shut')){ if(!['shut','toggle','level','tell','read','choosecard','node','peek'].includes(b.dataset.do)) sfx.tap(); f(b) }
 });
 let nudged=false; addEventListener('pointermove',e=>{ if(e.movementX||e.movementY) nudged=true },{passive:true});   // a mouse that is just sitting there isn't pointing at anything
