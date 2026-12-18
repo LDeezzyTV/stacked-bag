@@ -765,13 +765,20 @@ async function countSheet(days=7,rows){
   sheet(`<h2>Player counts</h2><p class="dim">New visitors only. Each one is counted once.</p><div class="tabs" role="tablist" style="margin-top:10px">${[[1,'Today'],[7,'7 days'],[30,'30 days'],[400,'All']].map(([d,n])=>`<button role="tab" data-do="counts" data-k="${d}" aria-selected="${d===days}">${n}</button>`).join('')}</div><div id="lb" style="min-height:250px"><p class="dim">Loading&hellip;</p></div>${CLOSE}`);
   try{ rows??=await Net.counts(days+1); rows=(rows||[]).filter(r=>r.day>Count.day(-days));   /* your calendar, the server runs on UTC */ if(!$('lb')||$('sheet').querySelector('[aria-selected=true]')?.dataset.k!=days) return; $('lb').innerHTML=funnel(rows); fit() }catch(e){ if($('lb')) $('lb').innerHTML='<p class="dim">Can\'t reach the counts right now.</p>' }
 }
+// Which posts bring people in. The tags come from links like stackedbag.app/?from=reddit (see js/count.js)
+const DOOR_NAMES={link:'Challenge links',friends:'Group chats',dles:'Daily games list',reddit:'Reddit',tiktok:'TikTok',ig:'Instagram',yt:'YouTube',discord:'Discord',hn:'Hacker News',itch:'itch.io',x:'X',fb:'Facebook',site:'Direct or other'};
+function doors(rows){
+  const by={}; for(const r of rows){ const d=by[r.door]??={land:0,back:0}; if(r.step==='land') d.land+=r.n; else if(r.step==='back'&&r.day<Count.day(-1)) d.back+=r.n }
+  const list=Object.entries(by).filter(([,d])=>d.land).sort((a,b)=>b[1].land-a[1].land), top=list[0]?.[1].land; if(!top) return '';
+  return `<h3 style="margin-top:14px">Where they came from</h3><div class="funnel">${list.map(([k,d])=>`<div><span>${esc(DOOR_NAMES[k]||k)}</span><i style="width:${Math.max(1,d.land/top*100)}%"></i><b>${num(d.land)}<small>${num(d.back)} back</small></b></div>`).join('')}</div>`;
+}
 function funnel(rows){
   const sum=(s,f=()=>1)=>rows.filter(r=>r.step===s&&f(r)).reduce((a,r)=>a+r.n,0), n=STEPS.map(([s])=>sum(s)), top=n[0]; if(!top) return '<p class="dim">Nobody new yet. Share the link and check back.</p>'; const pct=(a,b)=>b?Math.round(a/b*100)+'%':'';
   const drops=n.map((v,i)=>i?1-v/(n[i-1]||1):0), worst=drops.indexOf(Math.max(...drops));
   // Someone who came today hasn't had a next day yet, so they don't count against it
-  const full=r=>r.day<Count.day(-1), had=sum('land',full), back=sum('back',full), link=sum('land',r=>r.door==='link');
+  const full=r=>r.day<Count.day(-1), had=sum('land',full), back=sum('back',full);
   return `<div class="funnel">${STEPS.map(([,t],i)=>`<div><span>${t}</span><i style="width:${Math.max(1,n[i]/Math.max(...n)*100)}%"></i><b>${num(n[i])}<small>${pct(n[i],top)}</small></b></div>`).join('')}<div><span>Back next day</span><i style="width:${had?Math.max(1,back/had*100):1}%"></i><b>${had?num(back):'–'}<small>${pct(back,had)}</small></b></div></div>
-    <p>${drops[worst]>0?`Biggest drop: <b>${pct(drops[worst],1)}</b> leave between "${STEPS[worst-1][1].toLowerCase()}" and "${STEPS[worst][1].toLowerCase()}".`:'Nobody has dropped off yet.'}</p><p class="dim">${had?`Back next day is out of the ${num(had)} who have had a full next day.`:'Back next day needs a couple of days to fill in.'}${link?` ${num(link)} came from a party link, and ${num(sum('h3',r=>r.door==='link'))} of them finished hole 3.`:''}</p>`;
+    <p>${drops[worst]>0?`Biggest drop: <b>${pct(drops[worst],1)}</b> leave between "${STEPS[worst-1][1].toLowerCase()}" and "${STEPS[worst][1].toLowerCase()}".`:'Nobody has dropped off yet.'}</p><p class="dim">${had?`Back next day is out of the ${num(had)} who have had a full next day.`:'Back next day needs a couple of days to fill in.'}</p>${doors(rows)}`;
 }
 
 /* ---------- Accounts ---------- */
