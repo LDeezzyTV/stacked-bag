@@ -75,12 +75,12 @@ The score server needs the same rules. `rules.js` is close to the upload limit, 
 
 ## The Club Pass
 The first course of the Tour is free and the pass opens the rest. It is **off** while `SITE.pass` in `js/online.js` is empty, so the whole Tour is free. To turn it on:
-1. Move off GitHub Pages first. Its rules don't allow selling things. Cloudflare Pages works: connect this repo, leave the build command empty and set the output folder to `/`.
-2. In Supabase, under Authentication, URL Configuration, set the Site URL to the new address.
+1. Move off GitHub Pages first. Its rules don't allow selling things. Cloudflare Pages works: connect this repo, leave the build command empty, set the output folder to `/`, delete the `CNAME` file, and point stackedbag.app at Cloudflare Pages instead. The address stays the same.
+2. In Supabase, under Authentication, URL Configuration, the Site URL should be `https://stackedbag.app`.
 3. In Stripe, make a $5 one-time payment link. After payment, send people to `https://YOUR-SITE/?pass=thanks`.
 4. In Stripe, add a webhook to `https://bcjxkpurktjrbzepuikb.supabase.co/functions/v1/pass` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded` and `charge.dispute.created`.
 5. Save the webhook's signing secret in Supabase, under Edge Functions, Secrets, as `STRIPE_WEBHOOK_SECRET`. Never put it in this repo.
-6. Put the payment link in `SITE.pass`, the new address in `SITE.url`, and the new host in `privacy.html`.
+6. Put the payment link in `SITE.pass`, and change GitHub Pages to Cloudflare Pages in `privacy.html`.
 
 The lock is in the browser, so somebody determined could get around it. Refunds and chargebacks take the pass away.
 
