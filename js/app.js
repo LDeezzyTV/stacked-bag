@@ -35,7 +35,7 @@ const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.re
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null;                       // S is the game on screen, or null on the menu
 const keep=()=>{ try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
-const save=()=>{ if(S?.party){ remember(); report(); return keep() } if(S) D[S.mode]=S; keep(); cloud() };
+const save=()=>{ if(S?.practice){ D.past=S; return keep() } if(S?.party){ remember(); report(); return keep() } if(S) D[S.mode]=S; keep(); cloud() };
 const holesOf=()=>S?.party?S.party.holes:DAILY.holes;
 /* Signed-in players also save to their account, a moment after anything changes */
 let cloudT=0, cloudLast='';
@@ -80,7 +80,7 @@ const ORB='<i class="orb"></i>', BOLT='<svg class="bolt" viewBox="0 0 12 18" ari
 const glyph=t=>esc(t).replace(/◉/g,ORB).replace(/⚡/g,BOLT), spoken=t=>t.replace(/◉/g,'Focus ').replace(/⚡/g,'Charge ');
 const fold=(c,S0=S,o={})=>{
   const d=CARDS[c.id], on=S0?.phase==='play', t=c.id==='finder'&&!on?'≤'+(c.up?220:160):R.tagOf(on?S0:{...(S0||{}),crew:S0?.crew||[],phase:''},c), cost=R.costOf(c), was=d.cost||0;
-  return `<${o.tag||'span'} class="card ${d.yards?'':d.use?'swing use':d.dead?'dead':'swing'} r${d.rare} ${o.cls||''}" ${o.attr||''} aria-label="${d.name}${c.up?' tuned up':''}, ${spoken(t)}${cost?`, costs ${cost} Focus`:''}">${cost||was?`<em class="cost1 ${cost<was?'cheap':''}">${cost}</em>`:''}<span class="n s${t.length<=4?1:t.length<=7?2:3} ${on&&R.changed(S0,c)?'lit':''}">${glyph(t)}</span>${art(d.art)}<small class="${/\S{8}/.test(d.name)?'long':''}">${d.name}</small>${c.up?'<span class="up">+</span>':''}</${o.tag||'span'}>` };
+  return `<${o.tag||'span'} class="card ${d.yards?'':d.use?'swing use':d.dead?'dead':'swing'} r${d.rare} ${o.cls||''}" ${o.attr||''} aria-label="${d.name}${c.up?' tuned up':''}, ${spoken(t)}${cost?`, costs ${cost} Focus`:''}">${cost||was?`<em class="cost1 ${cost<was?'cheap':''}">${cost}</em>`:''}${d.brief?`<span class="n fork"><b>4+ ${d.brief[0]}</b><b>1–3 ${d.brief[1]}</b></span>`:`<span class="n s${t.length<=4?1:t.length<=7?2:3} ${on&&R.changed(S0,c)?'lit':''}">${glyph(t)}</span>`}${art(d.art)}<small class="${/\S{8}/.test(d.name)?'long':''}">${d.name}</small>${c.up?'<span class="up">+</span>':''}</${o.tag||'span'}>` };
 const about=(c,S0=S)=>{ const d=CARDS[c.id], k=id=>R.count(S0,id), t=c.id==='slice'&&(k('bob')||k('lou'))?`${k('bob')?'Flies straight and loses no yards.':'Takes off 20 yards and bends 10 right.'} Scores +${+(.5+.5*k('lou')+.5*k('bob')*(S0.slices||0)).toFixed(1)} multi${k('bob')?', and the next one scores more':''}.`:c.id==='smash'&&k('barb')?`Adds 60 yards and scores +${.5*k('barb')} multi.`:d.text; return (t||`A ${d.yards} yard club.`)+(c.g?` Right now that is +${+(.2*c.g).toFixed(1)}.`:'')+(c.up?' Tuned: '+R.upText(c.id).replace(/^./,x=>x.toLowerCase()):'') };
 const who=(id,o='',right='')=>`<button class="who" data-who="${id}" ${o}>${face(id)}<span><b>${CREW[id].name}</b><span>${CREW[id].text}</span></span>${right}</button>`;
 const meet=id=>`<div class="who plain">${face(id)}<span><b>${CREW[id].name}</b><span>${CREW[id].text}</span></span></div>`;
@@ -121,7 +121,7 @@ function home(){
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
     ${live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
     ${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
-    <div class="row four"><button class="alt" data-do="board">Scores</button><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
+    <div class="row four"><button class="alt" data-do="yesterday">Yesterday</button><button class="alt" data-do="board">Scores</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
   houseLater(k).then(v=>{ if($('house')) $('house').textContent=num(v) });
 }
 
@@ -133,16 +133,30 @@ function intro(){
   const boss=S.node?.type==='boss', tough=S.node?.type==='elite';
   put('',`<h2>${WORLDS[H.world].name}</h2><p class="dim">${daily?`Hole ${S.n+1} of ${holesOf()}`:boss?'Final hole of this course':tough?'Tough hole':'Hole '+(S.done+1)}, par ${H.par}, ${H.pin} yards</p>
     <div class="stack">${S.cut?`<div class="cut"><span>Beat</span><b>${num(S.cut)}</b><span>points or you lose ${boss?'2 balls':'a ball'}. Score under half that and you lose ${boss?4:2}.</span></div>`:''}
-    ${tile(H.weather,W.name,W.text)}${sides(H)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
+    ${S.on?tile('wheel',R.perkOf(S.on).name,R.perkOf(S.on).text):''}${tile(H.weather,W.name,W.text)}${sides(H)}${H.boss?tile(boss?'boss':'elite',BOSSES[H.boss].name,BOSSES[H.boss].text):''}
     ${D.taught<1?`<ul class="first"><li>You have a hand of cards. White ones are clubs, yellow ones change the shot.</li><li>A plain club is safe but scores small. Stack cards on it to score big.</li><li>Your caddie talks you through the first few shots.</li></ul>`:''}
     <button class="go" data-do="teeoff">Tee off<i id="teein"></i></button></div>`);
 }
 const sides=H=>{ const [l,r]=H.edge.map(e=>e==='out'?'out of bounds':nameOf(H,e)); return tile('wind',l===r?`${l[0].toUpperCase()+l.slice(1)} on both sides`:`${l[0].toUpperCase()+l.slice(1)} left, ${r} right`,`${H.edge.some(e=>e!=='trees')?'Miss wide and it costs you a stroke.':`Miss wide and your next shot loses ${R.COST.trees}.`}${H.path?` There is a cart path down the ${H.path<0?'left':'right'}.`:''}`) };
-function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of ${holesOf()}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
+function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`${S.practice?'Practice: h':'H'}ole ${S.n+1} of ${holesOf()}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.on?` <b class="perk">${R.perkOf(S.on).tag}</b>`:''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
 
 /* ---------- Playing a hole ---------- */
 const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const backRow=()=>{ const b=R.backSpot(S); return b?`<button class="text" data-do="backup">Back up to ${b.yards} for your ${CARDS[b.club].name} <small>(1 stroke)</small></button>`:'' };
+let ghost=null;            // a card the mouse is over, so you can see what it would do before you pick it
+// Where a shot ends up, in words
+const where=(p,fog,H=S.hole)=>fog?['Somewhere out in the fog','']:p.zone==='hole'?['In the hole!','good']:p.zone==='green'?[`On the green, ${p.miss} out: ${many(p.putts,'putt')}`,'good']:p.wet?[p.zone==='water'?`In the ${nameOf(H,'water')}: `+(p.free?'Molly has you covered':'penalty stroke'):'Out of bounds: '+(p.free?'Molly has you covered':'penalty stroke'),'bad']:[`${p.kicked?(p.banked?'Kicks back to the':'Bounces off the path to the'):p.skipAt!=null?'Skips to the':'Lands in the'} ${nameOf(H,p.zone)}, ${far(p.miss)} left`,''];
+/* The shot math: every step of the yards, then every step of the multi, then where it ends up.
+   With a die in the shot it shows the good roll and the bad roll instead of pretending to know */
+function mathBar(p,low,fog){
+  const H=S.hole, all=p.parts, names=all.length<=(panel.clientWidth>500?5:2), chip=x=>{ const own=p.cards.find(c=>CARDS[c.id].name===x.n), v=x.k==='club'?x.v:x.k==='mul'?(x.v<1?'÷'+ +(1/x.v).toFixed(1):'×'+x.v):signed(x.v); return own&&CARDS[own.id].brief?`<i class="die1">${pips(5)} ${CARDS[own.id].brief.join(' / ')}</i>`:`<i class="${x.k==='club'?'club':x.k==='mul'?'mul':own?'add':''}">${own?names?`${esc(x.n)} `:'':''}${v}${own?'':' '+esc(x.n.toLowerCase())}</i>` };
+  const add=ghost!=null?`<small class="if">With ${CARDS[cardBy(ghost).id].name}</small>`:'<small>Yards</small>', bend=p.curve?`<i class="aim">bends ${sideways(p.curve)}</i>`:'', span=low&&low.carry!==p.carry?`${num(Math.min(low.carry,p.carry))} or ${num(Math.max(low.carry,p.carry))}`:num(p.carry);
+  let h=`<div class="calc ${all.length>6?'lots':''}">${add}${all.map(chip).join('')}<b>= ${span}</b>${bend}</div>`;
+  if(low){ const row=(q,c,f)=>{ const t=fog?null:R.preview(S,q); return `<div class="${c}"><span>${p.rolls>1?c==='up'?'Best':'Worst':f.map(pips).join('')}</span><span>${low.carry!==p.carry?`<b>${num(q.carry)}</b> `:''}${where(q,fog)[0]}</span><b>${t?.home?num(t.total):'×'+mult(Math.max(.5,1+S.multi+q.m)*S.xm*q.xm)}</b></div>` }; return h+`<div class="forks">${row(p,'up',[4,5,6])}${row(low,'down',[1,2,3])}</div>` }
+  const pv=fog?null:R.preview(S,p), steps=[...(S.shots&&(S.multi||S.xm!==1)?[['so far',Math.max(.5,1+S.multi)*S.xm,'=']]:[]),...p.from,...(pv?.home?pv.list.filter(([n])=>!n.startsWith('Shot ')):[])], show=steps.slice(0,4), more=steps.length-show.length;
+  if(steps.length&&!p.wet) h+=`<div class="calc m"><small>Multi</small>${show.map(([n,v,k])=>`<i>${k==='='?mult(v):k?(v<1?'÷'+ +(1/v).toFixed(1):'×'+mult(v)):signed(+v.toFixed(2))} ${esc(n.replace('Wheel: ',''))}</i>`).join('')}${more>0?`<i>${more} more</i>`:''}<b>= ×${mult(pv?.home?pv.x:Math.max(.5,1+S.multi+p.m)*S.xm*p.xm)}</b></div>`;
+  return h;
+}
 let peeked=null, tossing=false;      // the card whose text is showing, and whether you are picking cards to swap
 // Your caddie lines up the club that fits, so there is always a sensible shot ready. Cards go on top of it
 function firstClub(){ if(!D.pick) return []; let b=null; for(const c of S.hand.filter(R.isClub)){ const p=R.plan(S,[c.u],{aim:0}); if(!p.ok) continue; const v=(p.wet?900:p.zone==='hole'?-50:p.zone==='green'?0:p.zone==='fairway'?20:45)+p.miss; if(!b||v<b.v) b={u:c.u,v} } return b&&b.v<900?[b.u]:[] }
@@ -160,10 +174,10 @@ function tapped(u){
 function playing(){
   const H=S.hole; holeHead(); setScene(H); stage.tee(R.here(S)); const daily=S.mode==='daily', w=R.windNow(S), x=R.crossNow(S), n=S.hand.length, cols=n<=7?Math.max(6,n):Math.ceil(n/2);
   put('play',`<div id="float" aria-live="polite"></div>${chips([['Strokes',S.strokes],['To flag',R.toFlag(S)],[w>0?'Wind helps':w<0?'Wind hurts':x?'Wind pushes':'Wind',(x<0?'‹'.repeat(-x)+' ':'')+(w?signed(w):x?'':'Calm')+(x>0?' '+'›'.repeat(x):'')],daily?['Points',num(S.points)]:['To beat',num(S.cut),'goal']])}
-    <svg id="strip" aria-hidden="true"></svg><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span><small>Focus</small><span id="focus"></span></span><span><small>This hole</small><span id="score"></span></span></div>
+    <svg id="strip" aria-hidden="true"></svg><div id="math" aria-live="polite"></div><div id="line"><button id="left" aria-label="Aim left">${ARROW}<em></em></button><div id="say" aria-live="polite"></div><button id="right" aria-label="Aim right">${ARROW}<em></em></button></div><div id="fuel"><span><small>Focus</small><span id="focus"></span></span><span><small>This hole</small><span id="score"></span></span></div>
     <div id="hand" class="${cols>5?'six':''} ${n>7?'two':''}" style="--n:${cols}">${S.hand.map((c,i)=>fold(c,S,{tag:'button',cls:(S.fresh.includes(c.u)?'new ':'')+(S.charged===c.u?'zap':''),attr:`data-u="${c.u}" aria-pressed="false" style="animation-delay:${i*40}ms"`})).join('')}</div>
     <div class="row"><button class="go" id="hit">Hit it</button><button class="alt" id="swap">Swap</button></div>${backRow()}${again()}`);
-  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=null; tossing=false; if(!S.sel.length) S.sel=firstClub(); if(shotSeen!==S.key+S.seed+S.n+S.done+'.'+S.shots){ shotSeen=S.key+S.seed+S.n+S.done+'.'+S.shots; D.taught++ } update(); if(daily) startClock();
+  if(S.fresh.length) sfx.deal(S.fresh.length); S.fresh=[]; peeked=ghost=null; tossing=false; if(!S.sel.length) S.sel=firstClub(); if(shotSeen!==S.key+S.seed+S.n+S.done+'.'+S.shots){ shotSeen=S.key+S.seed+S.n+S.done+'.'+S.shots; D.taught++ } update(); if(daily) startClock();
 }
 // The first few shots come with a word from your caddie
 let shotSeen=''; D.taught??=D.played||D.history.length?9:0;
@@ -171,35 +185,31 @@ const COACH=['',"I've picked you a club. Tap <b>Hit it</b>, then tap twice to st
 // Where the multi comes from, apart from the trick shots that get their own tag
 const bits=a=>(a||[]).map(([n,v,k])=>`${k?'×'+mult(v):signed(+v.toFixed(2))} ${/^\d/.test(n)?'for ':''}${esc(n)}`), why=p=>bits(p.from.filter(f=>!p.tricks.some(t=>TRICKS[t].name===f[0]))).join(', ');
 function update(){
-  if(!$('say')) return; const p=tossing?{ok:false,why:''}:R.plan(S,S.sel), H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
-  for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':tossing?'×':i+1; c.classList.toggle('poor',i<0&&!tapped(+c.dataset.u)) } $('hand').classList.toggle('toss',tossing);
+  if(!$('say')) return; const sel=ghost!=null&&tapped(ghost)||S.sel, p=tossing?{ok:false,why:''}:R.plan(S,sel), bad=p.ok&&p.rolls?R.plan(S,sel,{force:false}):null, H=S.hole, fog=H.weather==='fog', use=p.use&&S.hand.find(c=>c.u===S.sel[0]), broke=use&&R.costOf(use)>S.focus;
+  if(ghost==null) for(const c of panel.querySelectorAll('#hand .card')){ const i=S.sel.indexOf(+c.dataset.u); c.setAttribute('aria-pressed',i>=0); c.dataset.n=i<0?'':tossing?'×':i+1; c.classList.toggle('poor',i<0&&!tapped(+c.dataset.u)) } $('hand').classList.toggle('toss',tossing);
   for(const [id,d] of [['left',-1],['right',1]]){ const b=$(id), on=S.aim*d>0; b.disabled=busy||S.aim*d>=20; b.classList.toggle('on',on); b.querySelector('em').textContent=on?Math.abs(S.aim):'Aim' }
-  const hit=$('hit'); hit.disabled=busy||!(tossing||p.ok||(use&&!broke)); hit.textContent=tossing?'Keep my hand':use?'Use it':'Hit it'; hit.className=tossing?'alt':'go';
+  const hit=$('hit'); if(ghost==null) hit.disabled=busy||!(tossing||p.ok||(use&&!broke)); hit.textContent=tossing?'Keep my hand':use?'Use it':'Hit it'; hit.className=tossing?'alt':'go';
   const sw=$('swap'); sw.disabled=busy||!S.swaps||(tossing&&!S.sel.length); sw.className=tossing?'go':'alt'; sw.textContent=tossing?`Swap ${S.sel.length||''}`.trim():`Swap (${S.swaps})`;
   const say=$('say');
   if(tossing) say.innerHTML=`<strong>Tap the cards you don't want</strong><span>You get new ones back. ${many(S.swaps,'swap')} left on this hole.</span>`;
-  else if(!S.sel.length) say.innerHTML=S.msg?`<strong>${S.msg[0]}</strong><span>${S.msg[1]}</span>`:H.weather!=='clear'?`<strong>${WEATHER[H.weather].name}</strong><span>${WEATHER[H.weather].text}</span>`:'<strong>Tap a club, then stack cards on it</strong><span>They play in the order you tap them.</span>';
+  else if(!sel.length) say.innerHTML=S.msg?`<strong>${S.msg[0]}</strong><span>${S.msg[1]}</span>`:H.weather!=='clear'?`<strong>${WEATHER[H.weather].name}</strong><span>${WEATHER[H.weather].text}</span>`:'<strong>Tap a club, then stack cards on it</strong><span>They play in the order you tap them.</span>';
   else if(use) say.innerHTML=`<strong>${CARDS[use.id].name}</strong><span>${broke?'You need more Focus to use this.':'Use it now, before you swing.'}</span>`;
   else if(!p.ok) say.innerHTML=`<span>${p.why}</span>`;
-  else{
-    const math=p.parts.map(x=>{ const own=p.cards.some(c=>CARDS[c.id].name===x.n); return `<i class="${x.k==='club'?'club':x.k==='mul'?'mul':own?'add':''}">${x.k==='club'?x.v:x.k==='mul'?(x.v<1?'÷'+ +(1/x.v).toFixed(1):'×'+x.v):signed(x.v)}${own?'':' '+esc(x.n.toLowerCase())}</i>` }).join('');
-    const [t,c]=fog?['Somewhere out in the fog','']:p.zone==='hole'?['In the hole!','good']:p.zone==='green'?[`On the green, ${p.miss} out: ${many(p.putts,'putt')}`,'good']:p.wet?[p.zone==='water'?`In the ${nameOf(H,'water')}: `+(p.free?'Molly has you covered':'penalty stroke'):'Out of bounds: '+(p.free?'Molly has you covered':'penalty stroke'),'bad']:[`${p.kicked?(p.banked?'Kicks back to the':'Bounces off the path to the'):p.skipAt!=null?'Skips to the':'Lands in the'} ${nameOf(H,p.zone)}, ${far(p.miss)} left`,''];
-    const bend=p.curve?`<i class="aim">bends ${sideways(p.curve)}</i>`:'';
-    say.innerHTML=`<span class="math ${p.parts.length>6?'lots':''}">${math}<b>= ${num(p.carry)}</b>${bend}</span><strong class="${c}">${t}</strong>`;
-  }
+  else{ const [t,c]=bad?[`Rolls ${p.rolls>1?p.rolls+' dice':'a die'} when you hit it`,'']:where(p,fog); say.innerHTML=`<strong class="${c}">${t}</strong>` }
+  $('math').innerHTML=p.ok?mathBar(p,bad,fog):'';
   // Focus, Charge and what this shot would do to the score
   const left=p.left??(use?S.focus-R.costOf(use):S.focus), total=Math.max(S.focus,left), charge=p.ok?p.charge:S.charge;
   $('focus').innerHTML=`<span class="orbs ${total>4?'small':''}" role="img" aria-label="${Math.max(0,left)} Focus left">${total>6?ORB+`<b>${Math.max(0,left)}</b>`:Array.from({length:total},(_,i)=>`<i class="orb ${i<left?'':'spent'}"></i>`).join('')}</span>${S.charge||charge?`<span class="charge" aria-label="${charge} Charge">${BOLT}<b>${charge}</b></span>`:''}`;
-  const pv=p.ok&&!fog?R.preview(S,p):null, pts=pv?pv.base+pv.flair:S.flair, x=pv?pv.x:Math.max(.5,1+S.multi)*S.xm;
-  $('score').innerHTML=`${p.ok&&p.flips&&!fog?'<u>plus a coin flip</u>':''}<i class="pts">${num(pts)}</i><i class="x">×</i><i class="mul">${mult(x)}</i>${pv?.home?`<b class="${S.cut?(pv.total>=S.cut?'good':'bad'):''}">${num(pv.total)}</b>`:''}`;
+  const pv=p.ok&&!fog&&!bad?R.preview(S,p):null, pts=pv?pv.base+pv.flair:S.flair, x=pv?pv.x:Math.max(.5,1+S.multi)*S.xm;
+  $('score').innerHTML=`<i class="pts">${num(pts)}</i><i class="x">×</i><i class="mul">${mult(x)}</i>${pv?.home?`<b class="${S.cut?(pv.total>=S.cut?'good':'bad'):''}">${num(pv.total)}</b>`:''}`;
   // Tier, trick shots and the last card you tapped float over the course
-  const short=peeked!=null&&!tossing&&!S.sel.includes(peeked)&&cardBy(peeked)&&!CARDS[cardBy(peeked).id].dead?Math.max(0,-(CARDS[cardBy(peeked).id].use?S.focus-R.costOf(cardBy(peeked)):focusAfter([...S.sel.filter(x=>!CARDS[cardBy(x).id].use),peeked]))):0, news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=peeked!=null&&S.hand.find(c=>c.u===peeked), pills=p.ok&&!fog&&!p.wet?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
-  $('float').innerHTML=busy?'':(COACH[D.taught]&&!tip?`<div class="tip coach">${face(S.crew[0]||'bob')}<span>${COACH[D.taught]}</span></div>`:'')+(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}${short?` <u>You need ${short} more.</u>`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'')+(p.ok&&!fog&&why(p)?`<div class="why">${why(p)}</div>`:'');
-  strip(p.ok?p:null,fog); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry,R.touchy(S)))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
+  const short=peeked!=null&&!tossing&&!S.sel.includes(peeked)&&cardBy(peeked)&&!CARDS[cardBy(peeked).id].dead?Math.max(0,-(CARDS[cardBy(peeked).id].use?S.focus-R.costOf(cardBy(peeked)):focusAfter([...S.sel.filter(x=>!CARDS[cardBy(x).id].use),peeked]))):0, news=p.ok?p.tricks.filter(t=>!D.tricks[t]):[], tip=(ghost??peeked)!=null&&S.hand.find(c=>c.u===(ghost??peeked)), pills=p.ok&&!fog&&!p.wet&&ghost==null?[p.tier?tierTag(p.tier):'',...p.tricks.filter(t=>D.tricks[t]).map(t=>`<em class="trick">${TRICKS[t].name} +${TRICKS[t].m}</em>`),news.length?`<em class="trick fresh">${news.length>1?news.length+' new trick shots':'New trick shot'} +${news.reduce((a,t)=>a+TRICKS[t].m,0)}</em>`:''].join(''):'';
+  $('float').innerHTML=busy?'':(COACH[D.taught]&&!tip?`<div class="tip coach">${face(S.crew[0]||'bob')}<span>${COACH[D.taught]}</span></div>`:'')+(tip?`<div class="tip"><b>${CARDS[tip.id].name}${tip.up?'+':''}</b> ${CARDS[tip.id].odds?odds(tip.id):about(tip)}${R.costOf(tip)?` Costs ${R.costOf(tip)} Focus.`:''}${short?` <u>You need ${short} more.</u>`:''}</div>`:'')+(pills?`<div class="pills">${pills}</div>`:'');
+  strip(p.ok?p:null,fog,bad); if(p.ok&&!busy){ stage.showAim(R.here(S),{...p,stray:[10,Math.abs(R.sideMiss(2,p.carry,R.touchy(S)))]},fog); stage.hold(CARDS[p.cards.find(R.isClub).id].art) } else stage.hideAim();
   [...$('crew').children].forEach((b,i)=>b.classList.toggle('on',!!p.ok&&p.by.includes(b.dataset.tip==='uma'?R.crewOf(S)[i]:b.dataset.tip)));
 }
 // The hole from above, tee on the left. Up is left of you. Numbers are yards from your ball to whatever is on your line
-function strip(p,fog){
+function strip(p,fog,low){
   const el=$('strip'); if(!el) return; const H=S.hole, w=el.clientWidth||360, hgt=62, L=H.oob, kx=(w-12)/(L+6), ky=hgt/112, X=y=>8+Math.max(-4,y)*kx, Y=s=>hgt/2+Math.max(-54,Math.min(54,s))*ky;
   const C={rough:'#2c8a4b',fair:'#86d24f',green:'#d3ff94',trees:'#14512c',out:'#54302f',water:H.world==='volcano'?'#ff6a1a':H.world==='moon'?'#58e08a':'#3fa9f5',sand:'#ffe08a',crater:'#d98a6a'}, N={...C,trees:'#9fe0b0',out:'#ffb3a5'};
   const oval=(h,c)=>`<ellipse cx="${X((h.a+h.b)/2)}" cy="${Y(h.c)}" rx="${Math.max(1.5,(h.b-h.a)/2*kx)}" ry="${h.w*ky}" fill="${c}"/>`;
@@ -210,6 +220,7 @@ function strip(p,fog){
   const bx=X(S.pos), by=Y(S.side), fx=X(H.pin), fy=Y(H.ps);
   if(p&&!fog){ const q=p.skipAt||p.kicked||p.to, tx=X(p.to[0]), ty=Y(p.to[1]), bad=p.wet?'#ff5a44':'#ffe27a'; h+=`<path d="M${bx} ${by}Q${(bx+X(q[0]))/2} ${(by+Y(q[1]))/2-(p.curve?p.curve*ky*.9:0)} ${X(q[0])} ${Y(q[1])}${q!==p.to?`L${tx} ${ty}`:''}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round"/><ellipse cx="${tx}" cy="${ty}" rx="${Math.max(4,10*kx)}" ry="${Math.max(4,Math.abs(R.sideMiss(2,p.carry,R.touchy(S)))*ky)}" fill="${bad}33" stroke="${bad}" stroke-width="1.500"/><circle cx="${tx}" cy="${ty}" r="3" fill="${bad}" stroke="#10241b" stroke-width="1"/>` }
   h+=`<path d="M${fx} ${fy}v-17" stroke="#fff" stroke-width="2"/><path d="M${fx} ${fy-17}l10 3.800-10 3.800Z" fill="#ff4f3d"/><circle class="own" cx="${bx}" cy="${by}" r="5.500" fill="#fff" stroke="#10241b" stroke-width="2"/>`;
+  if(low&&!fog) h+=`<circle cx="${X(low.to[0])}" cy="${Y(low.to[1])}" r="4" fill="#ff5a4455" stroke="#ff8a7a" stroke-width="1.500"/>`;
   // Distances along your line
   const back=S.pos>H.pin, on=z=>{ const t=((z.a+z.b)/2-S.pos)/(H.pin-S.pos||1), s=S.side+(H.ps-S.side)*Math.min(1.2,t)+S.aim*Math.min(1,t); return Math.abs(z.c-s)<z.w }, t=H.haz.filter(z=>(back?z.b<S.pos&&z.a>H.pin-60:z.b>S.pos)&&on(z)).map(z=>({x:(X(z.a)+X(z.b))/2,s:back?`${far(S.pos-z.b)}–${far(S.pos-z.a)}`:`${Math.max(0,far(z.a-S.pos))}–${far(z.b-S.pos)}`,c:N[z.t]})); t.push({x:fx,s:String(R.toFlag(S)),c:'#fff'});
   t.sort((a,b)=>a.x-b.x).forEach(o=>o.w=o.s.length*7.7+9); for(let i=1;i<t.length;i++) t[i].x=Math.max(t[i].x,t[i-1].x+(t[i].w+t[i-1].w)/2); for(let i=t.length-1,m=w;i>=0;i--){t[i].x=Math.min(t[i].x,m-t[i].w/2);m=t[i].x-t[i].w/2}
@@ -245,7 +256,7 @@ function feel(m){ const bad=Math.max(R.levelOf(m.off),Math.abs(m.dir)), good=!m.
 /* ---------- Taking a shot ---------- */
 // Play the cards out one at a time with the yards running up
 async function chain(p){
-  if(calm||p.cards.length<2) return; const el=$('chain'), q=[...p.parts], gap=D.fast?110:210; let y=0, k=0, before='';
+  if(calm||p.cards.length<2||p.rolls) return; const el=$('chain'), q=[...p.parts], gap=D.fast?110:210; let y=0, k=0, before='';
   el.innerHTML=`<div class="cards">${p.cards.map(c=>fold(c)).join('')}</div><div class="run"><b>0</b> yards<span></span></div>`; el.hidden=false; const n=el.querySelector('b'), note=el.querySelector('.run span'), cards=el.querySelectorAll('.card');
   const step=x=>{ y=x.k==='mul'?y*x.v:y+x.v; n.textContent=num(Math.max(0,Math.round(y))); n.parentNode.classList.remove('bump'); void n.offsetWidth; n.parentNode.classList.add('bump') };
   for(const [i,c] of p.cards.entries()){ const me=CARDS[c.id].name; cards[i].classList.add('hit'); while(q.length&&(q[0].n===me||(c.id==='echo'&&q[0].n===before))) step(q.shift()); sfx.multi(Math.min(9,k++)); before=me; await wait(gap) }
@@ -253,7 +264,7 @@ async function chain(p){
   n.textContent=num(p.carry); await wait(gap);
 }
 async function hit(){
-  if(busy) return; const p=R.plan(S,S.sel), us=[...S.sel];
+  if(busy) return; ghost=null; const p=R.plan(S,S.sel), us=[...S.sel];
   if(p.use){ if(R.useCard(S,us[0])){ sfx.pure(); if(p.use&&S.hole.weather&&shown!==JSON.stringify(S.hole)) toast(WEATHER[S.hole.weather].name,WEATHER[S.hole.weather].text); save(); playing() } return }
   if(!p.ok) return; sfx.tap(); busy=true; update(); clearInterval(clockT); await chain(p);
   const m=await meter(us); $('chain').hidden=true; feel(m); await wait(calm?0:D.fast?260:520); shoot(us,m);
@@ -271,6 +282,7 @@ const canUndo=()=>Portal.ads()&&undo&&S?.mode==='tour'&&S.mullAct!==S.act, canDo
 const bonus=(k,t)=>`<button class="text" data-do="${k}">${t} <small>(watch an ad)</small></button>`, again=()=>canUndo()?bonus('mulligan','Hit that shot again'):'';
 async function reward(ask){ busy=true; const on=sound.on; sound.on=false; sfx.weather(''); let ok=false; try{ok=await ask()}catch(e){console.warn('ad',e)} sound.on=on; sfx.weather(on?stage.H?.weather:''); busy=false; return ok }
 async function shoot(us,o){
+  const luck=R.plan(S,us,o,true).dice; if(luck?.length){ busy=true; clearInterval(clockT); await rollDice(luck) }
   undo=Portal.ads()&&S.mode==='tour'?structuredClone(S):null; busy=true; clearInterval(clockT); $('clock').hidden=true; const from=R.here(S), H=S.hole, p=R.plan(S,us,o,true), power=Math.min(1,p.carry/280);
   stage.hideAim(); stage.setTrail?.(p.tier); panel.classList.add('away'); fit(); stage.hold(CARDS[p.cards.find(R.isClub).id].art);
   const cheer=p.by.filter(b=>S.crew.includes(b)); if(cheer.length) stage.cheer(cheer);
@@ -318,13 +330,13 @@ function tally(then){
 }
 function scored(){
   holeHead(); const tour=S.mode==='tour'; if(tour) $('sub').innerHTML=$('sub').textContent+ballsRow(S.balls);
-  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>${canDouble()?bonus('double',`Double it to $${S.earned*2}`):S.beat?'':again()}`:`<button class="go" data-do="next">${S.party?'Standings':S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
+  tally(tour?`<button class="go" data-do="claim">${S.node.type==='hole'?'Pick a card':'Meet a caddie'}</button>${canDouble()?bonus('double',`Double it to $${S.earned*2}`):S.beat?'':again()}`:R.canSpin(S)?`<div class="row even"><button class="go" data-do="wheel">Spin the wheel</button><button class="alt" data-do="next">${S.party?'Standings':'Next hole'}</button></div>`:`<button class="go" data-do="next">${S.party?'Standings':S.n<DAILY.holes-1?'Next hole':'See my card'}</button>`);
 }
 // The best single shot of the round, for bragging
 function bestShot(){ let b=null; S.holes.forEach((h,i)=>h.log.forEach(l=>{ const v=l.tier<0?-1:l.m+(l.xm-1)*2; if(l.tier>=1&&(!b||v>b.v)) b={...l,v,hole:i+1} })); return b }
 const boast=b=>b?`<div class="brag">${tierTag(b.tier)}<span>Best shot: ${b.carry} yards on hole ${b.hole}.${b.tricks.length?` ${listOf(b.tricks.map(t=>TRICKS[t].name))}.`:''}</span></div>`:'';
 function ended(){
-  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(!S.told){ S.told=true; keep(); Portal.onRunComplete({mode:S.mode,points:S.points,holes:S.holes.length,toPar:R.toPar(S)}) } if(S.mode==='daily') return dailyCard();
+  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(!S.told){ S.told=true; keep(); Portal.onRunComplete({mode:S.practice?'practice':S.mode,points:S.points,holes:S.holes.length,toPar:R.toPar(S)}) } if(S.practice) return practiceCard(); if(S.mode==='daily') return dailyCard();
   heading('The Tour',WORLDS[S.map.world].name); const H=S.hole;
   put('',`<h2 class="big">${S.quit?'Called it a day':'Out of balls'}</h2><p>${!S.quit&&S.result?`You needed ${num(S.cut)} on a ${BOSSES[H.boss]?BOSSES[H.boss].name.replace('The ','')+' ':''}${WEATHER[H.weather].name.toLowerCase()} hole and got ${num(S.result.total)}. `:''}You played ${many(S.done,'hole')} and cleared ${many(S.act,'course')}.</p>
     <div class="total"><strong>${num(S.points)} points</strong></div><p class="dim mid">${S.points>=D.bestTour?'Your best Tour yet.':`Your best is ${num(D.bestTour)}.`}</p>
@@ -332,12 +344,19 @@ function ended(){
     <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="newtour">New Tour</button></div>${S.quit?'':again()}`);
   if(live()) standing();
 }
+const perHole=G=>G.holes.map(h=>[h.home?h.strokes:0,h.points]);
+function practiceCard(){
+  const k=S.key, was=played(k); heading('Practice',THEMES[S.plan.theme].name);
+  put('',`<h2 class="big">${num(S.points)} points</h2><p>${overUnder(R.toPar(S))}. ${was?(S.points>was.points?`That beats the ${num(was.points)} you got on the day.`:`On the day you got ${num(was.points)}.`):'You missed this one on the day.'}</p><div id="versus"></div>
+    <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}<p class="dim mid">Practice doesn't touch your streak or the leaderboard.</p>
+    <div class="row even"><button class="go" data-do="practice" data-k="${k}">Go again</button><button class="alt" data-do="home">Main menu</button></div>`); versus(k,[['This time',S.points,1]]);
+}
 function dailyCard(){
   const t=R.toPar(S), n=S.plan.n, h=house(S.key), won=S.points>=h; heading('Daily #'+n,THEMES[S.plan.theme].name);
   put('',`<h2 class="big">${R.rankOf(S.points,h)}</h2><p>${overUnder(t)}.${D.streak>1&&D.lastDone===S.key?` That's ${D.streak} days in a row.`:S.points>=D.bestPoints?' Your best daily yet.':` Your best is ${num(D.bestPoints)}.`}</p>
     <div class="duel"><div class="${won?'win':''}"><span>You</span><i style="width:${Math.max(3,S.points/Math.max(S.points,h)*100)}%"></i><b>${num(S.points)}</b></div><div class="${won?'':'win'}"><span>House pro</span><i style="width:${Math.max(3,h/Math.max(S.points,h)*100)}%"></i><b>${num(h)}</b></div></div>
     <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p>`);
+    <div id="standing"></div><div class="row even"><button class="go" data-do="share">Copy score</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>`);
   if(live()) standing();
 }
 async function standing(){
@@ -353,6 +372,58 @@ function shareText(){
   const url='\n'+Net.address(), b=bestShot(), brag=b&&b.tier>=2?`\nBest shot: ${TIERS[b.tier].name}${b.tricks.length?` (${b.tricks.map(t=>TRICKS[t].name).join(', ')})`:''}`:'';
   if(S.mode!=='daily') return `Stacked Bag, The Tour\n${num(S.points)} points, ${many(S.done,'hole')}, ${many(S.act,'course')} cleared\nCrew: ${S.crew.map(id=>CREW[id].name).join(', ')}${brag}${url}`;
   return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+url;
+}
+
+/* ---------- Dice: 4 or higher is good. The roll is already decided by the round, this shows it ---------- */
+const DOTS={1:[[15,15]],2:[[8,8],[22,22]],3:[[8,8],[15,15],[22,22]],4:[[8,8],[22,8],[8,22],[22,22]],5:[[8,8],[22,8],[15,15],[8,22],[22,22]],6:[[8,7],[22,7],[8,15],[22,15],[8,23],[22,23]]};
+const pips=n=>`<svg class="pip" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="7"/>${DOTS[n].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3"/>`).join('')}</svg>`;
+const odds=id=>{ const [a,b]=CARDS[id].odds; return `<span class="odds"><span class="up">${[4,5,6].map(pips).join('')}<b>${a}</b></span><span class="down">${[1,2,3].map(pips).join('')}<b>${b}</b></span></span>` };
+const FRONT={1:[0,0],2:[0,-90],3:[-90,0],4:[90,0],5:[0,90],6:[0,180]};
+// Little bits of paper, moved only with transforms so phones don't sweat. They tidy up after themselves
+function confetti(box,n=18,colors=['#ffd23f','#ff6a55','#3fa9f5','#7fe08a','#ffffff']){ if(calm) return; for(let i=0;i<n;i++){ const b=document.createElement('i'), a=Math.random()*6.28, d=70+Math.random()*130; b.className='bit'; b.style.background=colors[i%colors.length]; box.append(b); b.animate([{transform:'translate(0,0) rotate(0) scale(1)',opacity:1},{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d-40}px) rotate(${400*Math.random()}deg) scale(1)`,opacity:1,offset:.45,easing:'ease-in'},{transform:`translate(${Math.cos(a)*d*1.15}px,${Math.sin(a)*d+190}px) rotate(${900*Math.random()}deg) scale(.5)`,opacity:0}],{duration:900+Math.random()*500,easing:'cubic-bezier(.1,.8,.3,1)'}).onfinish=()=>b.remove() } }
+const shake=el=>!calm&&el.animate([0,-9,8,-6,5,-2,0].map(x=>({transform:`translateX(${x}px)`})),{duration:330});
+async function rollDice(list){
+  const el=$('luck'), ms=calm?0:D.fast?480:800, good=list.every(d=>d.ok), none=!list.some(d=>d.ok);
+  el.innerHTML=`<div class="dice">${list.slice(0,3).map(()=>`<div class="hop"><div class="tilt"><div class="die">${[1,2,3,4,5,6].map(n=>`<span class="f${n}">${pips(n)}</span>`).join('')}</div></div></div>`).join('')}</div><p></p>`; el.hidden=false; if(ms) sfx.dice();
+  el.querySelectorAll('.hop').forEach((h,i)=>{ const [x,y]=FRONT[list[i].face], die=h.querySelector('.die'), end=`rotateX(${x+(i%2?-720:720)}deg) rotateY(${y+1080}deg)`; die.style.transform=end; if(!ms) return; die.animate([{transform:'rotateX(0deg) rotateY(0deg)'},{transform:end}],{duration:ms,easing:'cubic-bezier(.15,.65,.3,1)'}); h.animate([{transform:'translate(-90px,-210px)'},{transform:'translate(-30px,0)',offset:.34,easing:'ease-out'},{transform:'translate(-12px,-64px)',offset:.54,easing:'ease-in'},{transform:'translate(0,0)',offset:.74,easing:'ease-out'},{transform:'translate(0,-13px)',offset:.87,easing:'ease-in'},{transform:'translate(0,0)'}],{duration:ms,easing:'ease-in'}) });
+  await wait(ms); const p=el.querySelector('p'); p.innerHTML=list.slice(0,3).map(d=>`<span class="${d.ok?'up':'down'}">${CARDS[d.id].odds[d.ok?0:1]}</span>`).join(''); if(ms){ p.animate([{transform:'scale(.4)',opacity:0},{transform:'scale(1.18)',opacity:1,offset:.6},{transform:'scale(1)'}],{duration:200}); none?sfx.bonk():sfx.pure(); none?shake(el.querySelector('.dice')):confetti(el.querySelector('.dice'),good?14:8) }
+  await wait(calm?250:D.fast?380:620); el.hidden=true; el.innerHTML='';
+}
+
+/* ---------- The prize wheel ---------- */
+const polar=(deg,r)=>[(Math.sin(deg/57.2958)*r).toFixed(2),(-Math.cos(deg/57.2958)*r).toFixed(2)];
+function wheelSheet(){
+  const tour=S.mode==='tour'; if(!tour&&!R.canSpin(S)) return DO.next(); const W=R.wheelOf(S), safe=W!==R.WHEEL; let a=0;
+  const slices=W.map(w=>{ const b=a+w.w*3.6, m=(a+b)/2, [x,y]=polar(a,97), [X,Y]=polar(b,97); a=b; return `<path d="M0 0L${x} ${y}A97 97 0 0 1 ${X} ${Y}Z" fill="${w.color}"/><text transform="rotate(${m}) translate(0 -91) rotate(90)" fill="${w.bad?'#fff':'#10241b'}" font-size="${w.w<6?9:w.tag.length>6?10.5:13}">${w.bad?'Goose ÷2':w.tag}</text>` }).join('');
+  sheet(`<h2>Spin for your next hole</h2><p class="dim">${safe?'You made birdie or better, so the goose is off the wheel.':tour?`$${R.SPIN} a spin, once a visit.`:'Make birdie or better and the goose comes off the wheel.'} Bigger wedge, better chance.</p>
+    <div class="wheelbox"><svg class="wheel" id="wheel" viewBox="-100 -100 200 200" role="img" aria-label="Prize wheel: ${W.map(w=>w.name+' '+w.w+'%').join(', ')}"><circle r="99" fill="#10241b"/>${slices}<circle r="13" fill="#10241b"/><circle r="8" fill="#fffef8"/></svg><i class="peg" id="peg"></i></div><p id="won">&nbsp;</p>
+    <button class="go" id="spinbtn" data-do="spinit">Spin</button><button class="text" id="nospin" data-do="${tour?'shut':'spun'}">Skip it</button>`);
+}
+async function spinIt(b){
+  const W=R.wheelOf(S), el=$('wheel'), tour=S.mode==='tour', r=tour?(act({t:'spin'})?S.shop.spun:null):R.spin(S); if(!r) return shut(); save(); b.disabled=true; b.textContent='Round it goes'; $('nospin').hidden=true;
+  let a=0; for(let i=0;i<r.i;i++) a+=W[i].w; const end=360*(D.fast?4:7)-(a+W[r.i].w*r.at)*3.6, ms=D.fast?2200:4300, t0=performance.now(), peg=$('peg'); let was=-1;
+  // Slows down smoothly and clicks past every wedge. Where it stops was picked by the real odds before it moved
+  await new Promise(done=>{ const go=n=>{ if(!el.isConnected) return done(); const t=calm?1:Math.min(1,Math.max(0,n-t0)/ms), deg=end*(1-(1-t)**4); el.style.transform=`rotate(${deg}deg)`; let at=((360-deg%360)%360)/3.6, i=0; while(i<W.length-1&&(at-=W[i].w)>=0) i++; if(i!==was){ if(was>=0){ sfx.peg(); peg.animate([{transform:'rotate(-24deg)'},{transform:'rotate(0)'}],{duration:110}) } was=i } t<1?requestAnimationFrame(go):done() }; requestAnimationFrame(go) });
+  if(!el.isConnected) return; await wait(calm?0:150); if(!el.isConnected) return;      // the beat before it lands
+  const w=W[r.i], box=el.parentNode; $('won').innerHTML=`<b class="${w.bad?'down':'up'}">${w.name}</b> ${w.text}`; if(!calm){ el.animate([{transform:`rotate(${end}deg) scale(1)`},{transform:`rotate(${end}deg) scale(1.07)`,offset:.35},{transform:`rotate(${end}deg) scale(1)`}],{duration:260}); $('won').animate([{transform:'scale(.6)',opacity:0},{transform:'scale(1.08)',opacity:1,offset:.6},{transform:'scale(1)'}],{duration:240}) }
+  if(w.bad){ sfx.honk(); shake(box); box.insertAdjacentHTML('beforeend',`<span class="honk">${picture('goose')}</span>`) } else{ w.id==='jackpot'||w.id==='double'?sfx.win():sfx.pure(); confetti(box,w.id==='jackpot'?44:w.id==='double'?30:20) }
+  if(S.party) Party.shout('shot',{k:'spin',v:S.perk}); b.disabled=false; b.dataset.do='spun'; b.textContent=tour?'Back to the shop':S.party?'Standings':'Next hole';
+}
+
+/* ---------- Yesterday's course ---------- */
+const yday=()=>dayBefore(today()), clubs={}, clubLater=k=>clubs[k]?Promise.resolve(clubs[k]):new Promise(ok=>{ const self=()=>setTimeout(()=>ok(clubs[k]=R.clubhouse(k)),300); try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{clubs[k]=e.data;w.terminate();ok(e.data)}; w.onerror=self; w.postMessage({avg:k}) }catch(e){ self() } });
+// What this player shot on a day, if they played it
+function played(k){ const d=D.daily, h=D.history.find(h=>h.key===k), H=d?.key===k&&d.phase==='over'?perHole(d):h?.holes; return h||(d?.key===k&&d.phase==='over')?{points:h?.points??d.points,par:h?.par??R.toPar(d),holes:H?.map(([s,p])=>({strokes:s,points:p}))}:null }
+async function versus(k,mine=[]){
+  const [pro,avg]=await Promise.all([houseLater(k),clubLater(k)]), el=$('versus'); if(!el) return avg; const a=[...mine,['Clubhouse average',avg.points],['House pro',pro]], top=Math.max(...a.map(r=>r[1]));
+  el.className='duel trio'; el.innerHTML=a.map(([n,v,me])=>`<div class="${me?'win':''}"><span>${n}</span><i style="width:${Math.max(3,v/top*100)}%"></i><b>${num(v)}</b></div>`).join(''); fit(); return avg;
+}
+function yesterdaySheet(){
+  const k=yday(), P=R.dailyPlan(k), was=played(k), T=R.newDaily(k), hs=[], going=fits(D.past)?.key===k&&D.past.phase!=='over'; for(let i=0;i<DAILY.holes;i++){ hs.push(T.hole); if(i<DAILY.holes-1) R.nextDaily(T) }
+  sheet(`<h2>Yesterday's course</h2><p class="dim">${R.isWarmup(k)?'Warm-up':'Daily #'+P.n}: ${THEMES[P.theme].name}, ${new Date(k+'T12:00').toLocaleDateString('en-US',{month:'long',day:'numeric'})}</p><p>${was?`You shot <b>${num(was.points)}</b>, ${overUnder(was.par).toLowerCase()}.`:'You missed this one. Here is what an average golfer did with it.'}</p><div id="versus" style="min-height:96px"></div>
+    <ol class="board yd">${hs.map((H,i)=>{ const w=was?.holes?.[i]; return `<li><b>${i+1}</b><span>${WORLDS[H.world].name}<small>Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}</small></span><span data-avg="${i}">${w?w.strokes?many(w.strokes,'stroke'):'Picked up':''}</span><b>${w?num(w.points):''}</b></li>` }).join('')}</ol>
+    <button class="go" data-do="practice">${going?'Keep practicing':'Practice it'}</button><p class="dim mid">Free, as many times as you like. It doesn't touch your streak or the leaderboard. The average is ${9} simulated rounds.</p><button class="text" data-do="shut">Not now</button>`);
+  versus(k,was?[['You',was.points,1]]:[]).then(avg=>{ if(!was?.holes) for(const e of $('sheet').querySelectorAll('[data-avg]')) e.textContent='Average '+avg.holes[e.dataset.avg].strokes.toFixed(1) });
 }
 
 /* ---------- Party: everyone plays the same holes at the same time ---------- */
@@ -387,12 +458,12 @@ function heard(what,x){
   drawRoom(); if($('plist')) fillList();
 }
 // What just happened to somebody, in a few words
-const tale=({k,v,x})=>k==='wet'?(v==='out'?'is out of bounds':'found the water'):k==='oops'&&MISHAPS[v]?MISHAPS[v].name.replace(/[!.]$/,'').replace(/^You /,'').toLowerCase():k==='back'?`took a stroke and backed up`:k==='in'?`${x?num(x)+' points':'picked up'}${v&&v!=='x'?`, ${R.scoreName(+v.split('/')[0],+v.split('/')[1]).toLowerCase()}`:''}`:k==='tier'&&TIERS[+v]?`${TIERS[+v].name.toLowerCase()} shot, ${x} out`:`${x} yards out`;
+const tale=({k,v,x})=>k==='wet'?(v==='out'?'is out of bounds':'found the water'):k==='oops'&&MISHAPS[v]?MISHAPS[v].name.replace(/[!.]$/,'').replace(/^You /,'').toLowerCase():k==='spin'?(v==='whammy'?'spun the goose':`spun ${R.perkOf(v)?.name||'the wheel'}`):k==='back'?`took a stroke and backed up`:k==='in'?`${x?num(x)+' points':'picked up'}${v&&v!=='x'?`, ${R.scoreName(+v.split('/')[0],+v.split('/')[1]).toLowerCase()}`:''}`:k==='tier'&&TIERS[+v]?`${TIERS[+v].name.toLowerCase()} shot, ${x} out`:`${x} yards out`;
 function brag(r){ const inn=S.phase==='hole'; Party.shout('shot',inn?{k:'in',v:S.gaveUp?'x':`${S.strokes}/${S.hole.par}`,x:S.result.total}:r.wet?{k:'wet',v:r.zone}:r.oops?{k:'oops',v:r.oops}:r.tier>=3?{k:'tier',v:String(r.tier),x:R.toFlag(S)}:{k:'left',x:R.toFlag(S)}) }
 const report=()=>Party.report({go:S.party.go,n:S.n,st:S.phase==='hole'?'in':S.teed?'play':'tee',pts:S.points,str:S.strokes,out:S.phase==='play'?R.toFlag(S):0,pos:S.phase==='play'?R.here(S):[S.hole.pin,S.hole.ps||0],par:R.toPar(S),h:S.holes.map(h=>h.points),s:S.holes.map(h=>h.home?h.strokes:0)});
 // Bring my round to where the room is. Holes I missed count as nothing
 function catchUp(){
-  const r=Party.room; if(r.phase==='lobby'){ S=null; return } if(S?.party?.go!==r.go||S.party.code!==Party.code){ S=R.newParty(partyKey(Party.code,r.go),{holes:r.holes,easy:r.easy}); S.party={code:Party.code,go:r.go,holes:r.holes}; save() }
+  const r=Party.room; if(r.phase==='lobby'){ S=null; return } if(S?.party?.go!==r.go||S.party.code!==Party.code){ S=R.newParty(partyKey(Party.code,r.go),{holes:r.holes,easy:r.easy}); S.party={code:Party.code,go:r.go,holes:r.holes}; S.salt=pal.id; save() }
   let moved=false; while(S.n<r.hole&&S.n<r.holes-1){ if(S.phase==='play') giveUp(); S.counted=S.teed=S.wait=false; S.met=true; S.left=undefined; R.nextDaily(S); moved=true } if(r.phase==='done'&&S.phase==='play') giveUp(); if(moved){ shut(); save() }
 }
 function giveUp(){ const H=S.hole; S.gaveUp=true; S.phase='hole'; S.strokes=H.par+DAILY.over; S.done++; S.streak=0; S.holes.push({par:H.par,strokes:S.strokes,log:S.log.map(({from,...l})=>l),home:false,points:0,world:H.world,weather:H.weather}) }
@@ -435,7 +506,7 @@ function lobby(){
 }
 function standings(){
   const r=Party.room, over=r.phase==='done', a=ranked(); heading(over?'Final card':`Hole ${r.hole+1} of ${r.holes}`,`Party ${Party.code}`); stage.overCam(); stage.hideAim(); const won=over&&a[0]; if(won&&S.told!==r.go){ S.told=r.go; a[0].me?sfx.win():sfx.ok(); stage.cheer?.(S.crew,true); save() }
-  put('lobby',`<h2 class="big">${won?(won.me?'You win!':esc(won.name)+' wins!'):'Standings'}</h2><p id="pmsg" class="dim">${over?`${many(won?.crowns||0,'crown')} over ${r.holes} holes.`:waiting(slow())}</p><ol class="board party" id="plist"></ol><p id="why"></p>${yells()}<div id="pgo"></div>${over?'<button class="text" data-do="home">Leave</button>':''}`); fillList();
+  put('lobby',`<h2 class="big">${won?(won.me?'You win!':esc(won.name)+' wins!'):'Standings'}</h2><p id="pmsg" class="dim">${over?`${many(won?.crowns||0,'crown')} over ${r.holes} holes.`:waiting(slow())}</p><ol class="board party" id="plist"></ol><p id="why"></p>${R.canSpin(S)?'<button class="go" data-do="wheel">Spin the wheel</button>':''}${yells()}<div id="pgo"></div>${over?'<button class="text" data-do="home">Leave</button>':''}`); fillList();
 }
 const line=p=>{ const r=Party.room, i=r.hole, got=(on,t)=>on?`<em>${t}</em>`:t; return r.phase==='done'?`${overUnder(p.par)}, ${num(p.pts)} points`:p.h.length>i?`${got(p.low[i],p.s[i]?many(p.s[i],'stroke'):'Picked up')}, ${got(p.top[i],num(p.h[i])+' points')}`:p.st==='tee'?'On the tee':`${many(p.str,'stroke')} so far, ${p.out} out` };
 const best=(a,f,t)=>{ const m=Math.max(...a.map(f)), w=a.filter(p=>f(p)===m); return `${esc(listOf(w.map(p=>p.me?'you':p.name)))}, ${t(w[0])}` };
@@ -481,6 +552,7 @@ function shop(){
   heading('Pro shop',WORLDS[S.map.world].name); backdropForTour(); const sh=S.shop, drop=R.dropCost(S); if(offerPending) return swapOut();
   put('',`${purse()}${sh.crew.length?`<h3>Caddies</h3><div class="stack">${sh.crew.map(c=>who(c.id,`data-do="buycrew" ${S.cash<c.cost?'disabled':''}`,`<span class="cost">$${c.cost}</span>`)).join('')}</div>`:''}
     ${sh.cards.length?`<h3>Cards</h3><div class="stack">${sh.cards.map((c,i)=>offerRow(c,`data-do="buycard" data-i="${i}" ${S.cash<c.cost?'disabled':''}`,`<span class="cost">$${c.cost}</span>`)).join('')}</div>`:''}
+    ${S.luck?`<button class="deal spinrow" data-do="wheel" ${sh.spun||S.cash<R.SPIN?'disabled':''}><span class="round">${icon('wheel')}</span><span><b>Spin the wheel</b><span>${sh.spun?`You got ${R.perkOf(S.perk)?.name||'your prize'}.`:'Win something for your next hole. Mind the goose.'}</span></span><span class="cost">$${R.SPIN}</span></button>`:''}
     <div class="row even" style="margin:16px 0 14px"><button class="alt" data-do="buyball" ${S.cash<sh.ball||S.balls>=TOUR.maxBalls?'disabled':''}>A ball, $${sh.ball}</button><button class="alt" data-do="dropcard" ${S.cash<drop?'disabled':''}>Toss a card, $${drop}</button></div><button class="go" data-do="leave">Leave the shop</button>${S.crew.length?'<p class="dim mid">Tap one of your caddies up top to sell them.</p>':''}`);
 }
 function rest(){ heading('19th hole',WORLDS[S.map.world].name); backdropForTour(); put('',`${purse()}<h2>Take a breather</h2><p class="dim">You only have time for one.</p><div class="stack"><button class="deal thin" data-do="drink"><span class="round">${icon('rest')}</span><span><b>Grab a drink</b><span>Win back ${TOUR.drink} balls.</span></span></button><button class="deal thin" data-do="tune" ${S.bag.some(c=>!c.up&&!CARDS[c.id].dead)?'':'disabled'}><span class="round">${icon('bag')}</span><span><b>Hit the range</b><span>Tune up one card for good.</span></span></button></div>`) }
@@ -511,7 +583,7 @@ function settingsSheet(){ const t=(k,n,s)=>`<button class="set" role="switch" ar
 const TABS={day:'Today',all:'All time',tour:'The Tour',mine:'Mine'};
 async function boardSheet(tab){
   tab=typeof tab==='string'?tab:live()?'day':'mine'; const mine=D.history.slice(-30).reverse();
-  sheet(`<h2>Scores</h2>${live()?`<div class="tabs" role="tablist">${Object.entries(TABS).map(([k,n])=>`<button role="tab" aria-selected="${k===tab}" data-do="tab" data-k="${k}">${n}</button>`).join('')}</div>`:''}<div id="lb" style="min-height:180px">${tab!=='mine'?'<p class="dim">Loading&hellip;</p>':chips([['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Best Tour',D.bestTour?num(D.bestTour):'None'],['Most holes',D.bestHoles]])+(mine.length?`<ol class="board plain">${mine.map(h=>`<li><b>#${h.n}</b><span>${new Date(h.key+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span><span>${h.rank||overUnder(h.par)}</span><b>${num(h.points)}</b></li>`).join('')}</ol>`:'<p class="dim">Finish a daily and it shows up here.</p>')}</div>${CLOSE}`);
+  sheet(`<h2>Scores</h2>${live()?`<div class="tabs" role="tablist">${Object.entries(TABS).map(([k,n])=>`<button role="tab" aria-selected="${k===tab}" data-do="tab" data-k="${k}">${n}</button>`).join('')}</div>`:''}<div id="lb" style="min-height:180px">${tab!=='mine'?'<p class="dim">Loading&hellip;</p>':chips([['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Best Tour',D.bestTour?num(D.bestTour):'None'],['Most holes',D.bestHoles]])+(mine.length?`<ol class="board plain">${mine.map(h=>`<li><b>#${h.n}</b><span>${new Date(h.key+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span><span>${h.rank||overUnder(h.par)}</span><b>${num(h.points)}</b></li>`).join('')}</ol>`:'<p class="dim">Finish a daily and it shows up here.</p>')}</div><button class="text" data-do="tricks">Trick shots: ${Object.keys(D.tricks).length} of ${Object.keys(TRICKS).length}</button>${CLOSE}`);
   if(tab==='mine') return; const still=()=>$('lb')&&$('sheet').querySelector(`[data-k="${tab}"][aria-selected=true]`);
   try{ const a=await (tab==='day'?Net.boards.day(today()):Net.boards[tab]()); if(still()) $('lb').innerHTML=a.length?boardList(a,tab):`<p class="dim">${tab==='day'?'Nobody has posted a score today. Go first.':'Nothing here yet. Be the first.'}</p>` }catch(e){ if(still()) $('lb').innerHTML='<p class="dim">Can\'t reach the scoreboard right now.</p>' }
 }
@@ -535,16 +607,17 @@ document.addEventListener('submit',async e=>{
   try{
     if(kind==='signup'){ if(await Net.signUp({email:v('email'),password:f.querySelector('#pass').value,name:v('pname'),face:chosen})==='confirm'){ sheet(`<h2>Check your email</h2><p style="margin:8px 0 14px">We sent a link to confirm your account. Tap it, then log in here.</p>${CLOSE}`); return } }
     else if(kind==='login') await Net.logIn({email:v('email'),password:f.querySelector('#pass').value}); else await Net.saveProfile(v('pname'),chosen);
-    if(kind!=='profile') await sync(); else await post().catch(()=>{}); const fresh=Net.me.name; if(S?.party); else if(S&&S.phase==='over'&&D[S.mode]) S=D[S.mode]; else if(S&&kind!=='profile') S=D[S.mode]||null; if(fresh) shut(); else accountSheet(); render(); if(fresh){ sfx.win(); toast(kind==='login'?'Welcome back':kind==='signup'?'You\'re in':'Saved',kind==='signup'?'Your progress is safe now.':'') }
+    if(kind!=='profile') await sync(); else await post().catch(()=>{}); const fresh=Net.me.name; if(S?.party||S?.practice); else if(S&&S.phase==='over'&&D[S.mode]) S=D[S.mode]; else if(S&&kind!=='profile') S=D[S.mode]||null; if(fresh) shut(); else accountSheet(); render(); if(fresh){ sfx.win(); toast(kind==='login'?'Welcome back':kind==='signup'?'You\'re in':'Saved',kind==='signup'?'Your progress is safe now.':'') }
   }catch(x){ if(Net.me&&!Net.me.name&&kind==='signup'){ await sync().catch(()=>{}); accountSheet(); render(); const n=$('sheet').querySelector('.err'); if(n) n.textContent=x.message; return } err.textContent=x.message; b.disabled=false; b.textContent=label }
 });
-function pauseSheet(){ if(S.party) return sheet(`<h2>Party ${Party.code}</h2><p class="dim">The clock keeps running while this is open.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="invite">Copy invite</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div><button class="text" data-do="home">Leave the party</button>`); sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
+function pauseSheet(){ if(S.practice) return sheet(`<h2>Practice round</h2><p class="dim">Yesterday's holes. Nothing here counts.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>`); if(S.party) return sheet(`<h2>Party ${Party.code}</h2><p class="dim">The clock keeps running while this is open.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="invite">Copy invite</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div><button class="text" data-do="home">Leave the party</button>`); sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
 
 /* ---------- Buttons ---------- */
 const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){undo=offerPending=null;picked=null}return ok};
-const startTour=()=>{S=R.newTour('tour-'+Date.now()+'-'+rnd(1e6));undo=offerPending=picked=null;go()};
+const startTour=()=>{S=R.newTour('tour2-'+Date.now()+'-'+rnd(1e6));undo=offerPending=picked=null;go()};
 const DO={
-  daily(){const k=today();S=fits(D.daily)?.key===k?D.daily:R.newDaily(k);go()}, tour(){if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
+  daily(){const k=today(), o=D.daily; if(o&&o.key!==k&&o.phase==='over'){ const h=D.history.find(h=>h.key===o.key); if(h&&!h.holes) h.holes=perHole(o) } S=fits(o)?.key===k?o:R.newDaily(k);go()}, yesterday:()=>yesterdaySheet(), practice(b){const k=b.dataset.k||yday();shut();S=b.dataset.k||fits(D.past)?.key!==k||D.past.phase==='over'?Object.assign(R.newDaily(k),{practice:true}):D.past;go()},
+  wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(){if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else startTour()}, newtour:startTour,
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
   home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
@@ -559,7 +632,7 @@ const DO={
   async invite(b){const t=`Play Stacked Bag with me right now\n${Net.address()}?party=${Party.code}`;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it in your chat.')}catch(e){sheet(`<h2>Send them this</h2><textarea id="copytext" readonly aria-label="Party link">${esc(t)}</textarea>${CLOSE}`);$('copytext').select()}},
   buy(){ if(!Net.me?.name) return accountSheet(); location.href=SITE.pass+(SITE.pass.includes('?')?'&':'?')+'client_reference_id='+Net.me.id },
   backup(b){ if(busy) return; if(!b.dataset.sure){ b.dataset.sure=1; b.innerHTML='Tap again: that\'s 1 stroke'; return sfx.tap() } if(!R.backUp(S)) return; const n=R.toFlag(S); S.msg=['Backed up',`${n} yards left from the fairway. That cost a stroke.`]; toast('Backed up','One stroke, clean lie.'); sfx.ok(); if(S.party) Party.shout('shot',{k:'back',x:n}); save(); playing() },
-  next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over')finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
+  next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over'&&!S.practice)finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
   hire(b){const id=b.dataset.who;if(S.crew.length>=TOUR.maxCrew){offerPending=id;render();return}act({t:'hire',id});sfx.ok();go()},
   fire(b){const id=offerPending;if(act({t:S.phase==='shop'?'buycrew':'hire',id,fire:b.dataset.who}))sfx.ok();offerPending=null;go()}, unpend(){offerPending=null;render()}, skip(){act({t:'skip'});go()}, leave(){act({t:'leave'});go()},
   sell(b){if(act({t:'sell',id:b.dataset.who}))sfx.coin();shut();go()},
@@ -579,23 +652,25 @@ const DO={
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
 function leave(){ if(Party.code) goHome(); Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
-function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key))}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
+function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key)),holes:perHole(S)}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
   if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=firstClub(); sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
   if(b.dataset.tip){ if(busy) return; const id=b.dataset.tip; sfx.tap(); if(S.phase==='play'&&S.teed) return toast(CREW[id].name,CREW[id].text,'',2400); return caddieSheet(id) }
-  if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; const u=+b.dataset.u, us=tapped(u); if(!us){ peeked=u; update(); sfx.buzzy(); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); return } const on=us.includes(u); S.sel=us; peeked=on&&!tossing&&CARDS[cardBy(u).id].text?u:null; on?sfx.lift():sfx.drop(); update(); return }
+  if(b.classList.contains('card')&&b.dataset.u!==undefined&&!b.dataset.do){ if(busy) return; ghost=null; const u=+b.dataset.u, us=tapped(u); if(!us){ peeked=u; update(); sfx.buzzy(); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); return } const on=us.includes(u); S.sel=us; peeked=on&&!tossing&&CARDS[cardBy(u).id].text?u:null; on?sfx.lift():sfx.drop(); update(); return }
   const f=DO[b.dataset.do]; if(f&&!(busy&&b.dataset.do!=='shut')){ if(!['shut','toggle','level','tell','read','choosecard','node','peek'].includes(b.dataset.do)) sfx.tap(); f(b) }
 });
+panel.addEventListener('pointerover',e=>{ if(e.pointerType!=='mouse'||busy||tossing||!S?.teed||S.phase!=='play') return; const c=e.target.closest('#hand .card'), u=c&&!S.sel.includes(+c.dataset.u)&&tapped(+c.dataset.u)&&!CARDS[cardBy(+c.dataset.u).id].use?+c.dataset.u:null; if(u!==ghost){ ghost=u; update() } });
+panel.addEventListener('pointerleave',()=>{ if(ghost!=null){ ghost=null; update() } });
 $('view').addEventListener('pointerdown',()=>{ if(busy&&!D.fast){ stage.speed=3.2; const t=setInterval(()=>{if(!busy){stage.speed=D.fast?1.9:1;clearInterval(t)}},80) } });
 addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) $('hit').click(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
 for(const ev of ['pagehide','visibilitychange']) addEventListener(ev,save,true);
 setInterval(()=>{ if(!S&&!Party.code&&$('sheet').hidden) render() },60000);
-Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!S.party&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render(); arrive() }).catch(e=>console.warn('online',e));
+Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!S.party&&!S.practice&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render(); arrive() }).catch(e=>console.warn('online',e));
 
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; render() };
 hot?.ready?hot.ready(boot):boot(hot?.data);
-if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext};
+if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext,rollDice,yesterdaySheet};
 load3D();

@@ -48,6 +48,12 @@ Inside 200 yards the caddie trades your longest club for one from your bag that 
 
 The score server needs the same rules. `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
 
+## Dice, the wheel and yesterday's course
+- **Dice:** give a card `odds:[good,bad]` and `brief:[good,bad]`, and have its `do(x)` call `x.roll(good,bad)`. The card face, the tip, the shot math and the roll on screen all read from those. 4 or higher is good.
+- **The wheel:** `WHEEL` in `js/rules.js`. `w` is both the chance in percent and the size of the wedge, so the picture never lies about the odds. They have to add up to 100. Spins cost game cash in the Tour and nothing anywhere else. Don't sell them for real money: app stores and some places treat that as gambling.
+- **Yesterday's course:** `clubhouse(key)` plays a few simulated rounds for the average. Practice rounds live in `D.past` on the player's device and never reach the server.
+- All of it starts with the December 19, 2026 daily and with Tours whose seed starts with `tour2-`.
+
 ## The Club Pass
 The first course of the Tour is free and the pass opens the rest. It is **off** while `SITE.pass` in `js/online.js` is empty, so the whole Tour is free. To turn it on:
 1. Move off GitHub Pages first. Its rules don't allow selling things. Cloudflare Pages works: connect this repo, leave the build command empty and set the output folder to `/`.

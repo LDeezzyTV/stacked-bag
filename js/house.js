@@ -1,3 +1,3 @@
-// Plays the house pro's round in the background so the menu never stutters
-import {houseScore} from './rules.js';
-onmessage=e=>postMessage(houseScore(e.data));
+// Plays rounds in the background so the menu never stutters: the house pro's, or an average golfer's
+import {houseScore,clubhouse} from './rules.js';
+onmessage=({data:d})=>postMessage(d.avg?clubhouse(d.avg):houseScore(d));

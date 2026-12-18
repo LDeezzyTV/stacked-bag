@@ -3,7 +3,7 @@
 // Whoever has been there longest is the host. If they leave, the next person takes over.
 import {channel,drop} from './online.js';
 import {FACES} from './faces.js';
-const VERSION=2;   // bump this when a party would play out differently, so people on an old page are told to refresh
+const VERSION=3;   // bump this when a party would play out differently, so people on an old page are told to refresh
 export const MAX=12, COLORS=['#ff6a55','#ffd23f','#3fa9f5','#7fe08a','#c58bff','#ff9ad0','#ff9a3d','#5ee0d8','#f4f4f4','#b6e34a','#9aa8ff','#d9a06b'], LETTERS='BCDFGHJKLMNPQRSTVWXZ';
 export const newCode=()=>Array.from(crypto.getRandomValues(new Uint32Array(5)),n=>LETTERS[n%LETTERS.length]).join('');
 export const tidy=c=>String(c||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,5);
