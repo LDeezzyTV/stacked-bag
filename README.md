@@ -94,3 +94,11 @@ The lock is in the browser, so somebody determined could get around it. Refunds 
 Sign-ups, saves and scores live in a Supabase project called `stacked-bag`. The key in `js/online.js` is the public one and is safe in a public repo. The secret one never leaves Supabase.
 
 Accounts work on any address the site is hosted at. The zip for game portals leaves them out.
+
+## Closest to the pin
+One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^(−feet/30)`, and 100 only for a hole in one (inside 0.18 ft). New visitors and `?vs=p…` challenge links land here first.
+- Everything about the hole and the shot is in `js/pin.js`. `SWEEP` is how fast the needle crosses the bar. The tap is timed to the millisecond.
+- Shots go to `pin_shots` through `pin_shot()`, which keeps only the first shot per browser per day and returns `pin_stats()`: the count, how many you beat, a 20-bar chart and the 11 closest balls. Nobody can read the table directly.
+- `pin_score()` in the database must match `scoreOf()` in `pin.js`.
+- The shot isn't replayed on a server, so a determined cheater could post a fake distance. Delete odd rows by hand if that happens.
+- Shared scores end with `?vs=p<number>.<score × 100>.<name>`, and daily scores with `?vs=<number>.<points>.<name>`.

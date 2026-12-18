@@ -138,3 +138,47 @@ $$;
 revoke execute on function public.count_step(text, date, text), public.step_counts(integer) from public, anon, authenticated;
 grant execute on function public.count_step(text, date, text) to anon, authenticated;
 grant execute on function public.step_counts(integer) to authenticated;
+
+-- Closest to the pin: one swing a day. Anonymous, one shot per browser per day.
+create table public.pin_shots (
+  day  date not null,
+  sid  text not null check (length(sid) between 8 and 40),
+  name text check (name is null or length(name) <= 16),
+  ft   real not null check (ft >= 0 and ft <= 3000),
+  dy   real not null check (abs(dy) <= 400),
+  ds   real not null check (abs(ds) <= 400),
+  at   timestamptz not null default now(),
+  primary key (day, sid)
+);
+create index pin_shots_day_ft on public.pin_shots (day, ft);
+alter table public.pin_shots enable row level security;
+revoke all on public.pin_shots from anon, authenticated;
+grant all on public.pin_shots to service_role;
+create function public.pin_score(f real) returns real language sql immutable set search_path = '' as $$
+  select case when f <= 0.18 then 100 else round((100 * exp(-f / 30.0))::numeric, 2)::real end
+$$;
+create function public.pin_stats(p_day date, p_sid text) returns json
+language sql stable security definer set search_path = '' as $$
+  with me as (select ft from public.pin_shots where day = p_day and sid = p_sid),
+  hist as (select least(19, floor(public.pin_score(ft) / 5))::int b, count(*) n from public.pin_shots where day = p_day group by 1)
+  select json_build_object(
+    'n', (select count(*) from public.pin_shots where day = p_day),
+    'beat', (select count(*) from public.pin_shots s, me where s.day = p_day and s.ft > me.ft),
+    'hist', (select json_agg(coalesce(h.n, 0) order by g) from generate_series(0, 19) g left join hist h on h.b = g),
+    'balls', (select coalesce(json_agg(json_build_object('dy', dy, 'ds', ds, 'name', name, 'ft', ft)), '[]'::json) from
+               (select dy, ds, name, ft from public.pin_shots where day = p_day and sid <> coalesce(p_sid, '') order by ft limit 11) b)
+  )
+$$;
+create function public.pin_shot(p_day date, p_sid text, p_ft real, p_dy real, p_ds real, p_name text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_day is null or p_day < (now() at time zone 'utc')::date - 1 or p_day > (now() at time zone 'utc')::date + 1 then
+    raise exception 'wrong day';
+  end if;
+  insert into public.pin_shots (day, sid, name, ft, dy, ds)
+  values (p_day, p_sid, nullif(left(regexp_replace(coalesce(p_name, ''), '[^A-Za-z0-9 ''_-]', '', 'g'), 16), ''), p_ft, p_dy, p_ds)
+  on conflict (day, sid) do nothing;   -- your first swing is the one that counts
+  return public.pin_stats(p_day, p_sid);
+end $$;
+revoke execute on function public.pin_stats(date, text), public.pin_shot(date, text, real, real, real, text) from public;
+grant execute on function public.pin_stats(date, text), public.pin_shot(date, text, real, real, real, text) to anon, authenticated;

@@ -53,6 +53,7 @@ export const ART={
 export const art=id=>`<svg viewBox="0 0 48 36" fill="none" aria-hidden="true">${ART[id]}</svg>`;
 const L=(d,w=2.2)=>`<path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`, F=d=>`<path d="${d}" fill="currentColor"/>`, cloud='M7 14Q2 14 3 10Q4 7 7 7Q9 2 14 4Q17 5 17 8Q22 8 21 12Q20 14 17 14Z';
 const I={
+  flag:L('M7 22V2')+F('M7 2.500 19 6.500 7 10.500Z')+L('M3 22H13'),
   clear:F('M12 7A5 5 0 1 1 12 17A5 5 0 1 1 12 7Z')+L('M12 1.500V4M12 20V22.500M1.500 12H4M20 12H22.500M4.600 4.600 6.400 6.400M17.600 17.600 19.400 19.400M4.600 19.400 6.400 17.600M17.600 6.400 19.400 4.600'),
   rain:F(cloud)+L('M8 17 7 21M13 17 12 21M18 17 17 21'), snow:L('M12 2V22M3.300 7 20.700 17M3.300 17 20.700 7M9 3.500 12 6 15 3.500M9 20.500 12 18 15 20.500'), storm:F(cloud)+F('M13 12 8 18H11.500L10 23 16 16.500H12.500L14.500 12Z'),
   meteor:F('M8 12A5 5 0 1 1 8 22A5 5 0 1 1 8 12Z')+L('M12 12 21 3M8 9 14 3M15 16 21 10'), heat:L('M7 21Q4 17 7 13.500T7 6M12 21Q9 17 12 13.500T12 6M17 21Q14 17 17 13.500T17 6'), fog:L('M3 7H17M7 12H21M3 17H15M18 17H20'), gale:L('M2 9H14Q18 9 18 6T15 3M2 13H19Q22 13 22 16T19 19M2 17H11Q14 17 14 19.500T12 22'),
