@@ -10,7 +10,6 @@ No build step. Open `index.html` from any web server.
 | `js/scene.js` | The 3D course, weather effects and camera |
 | `js/figure.js` | The golfer and the caddies |
 | `js/app.js` | Screens and buttons |
-| `js/rookie.js` | The four rookie rounds new players start with, and what each one unlocks |
 | `js/count.js` | Counts how far new players get |
 | `js/house.js` | Plays the house pro's round in the background |
 | `js/art.js` | Card art and icons |
@@ -40,15 +39,6 @@ The swing is two taps, one for distance and one for direction, each scored 0 (pe
 - If `rules.js` changed, also redeploy the `score` function. If the two don't match, scores get refused.
 - If old rounds would play out differently, add 1 to `VERSION` in `rules.js`. That starts the all time and Tour boards fresh, and it changes that day's daily for anyone who hasn't finished, so do it late at night.
 
-## The rookie rounds
-Somebody new skips the menu and lands on the first tee. Rounds 1 and 2 have three clubs and two buttons, Safe and Gamble. Each round is three holes and unlocks one thing: caddies, trick shots, weather, then the prize wheel.
-
-- Holes, hints and unlocks are all at the top of `js/rookie.js`. Hole 3 fits a 5 iron exactly on purpose, so a perfect swing is a hole in one.
-- `S.rookie` is the round number. `S.plain` (rounds 1 and 2) switches off trick shots, mishaps and the bonus for extra cards in `plan()`.
-- `D.rk` is how many rounds are done and `D.all` means everything is unlocked. Anyone who played before this existed has it all. So does anyone who finishes a full daily, party or three Tour holes, or flips "Unlock everything" in Settings.
-- The daily and Tour are never locked. They just suggest the next rookie round first. A party link skips all of this, because friends are waiting.
-- Nothing here is scored online.
-
 ## Player counts
 Sign in as the person who runs the game, open your profile and tap **Player counts**. You see how many new visitors opened the game, hit a shot, finished holes 1, 2 and 3, and came back the next day.
 
@@ -58,6 +48,8 @@ Sign in as the person who runs the game, open your profile and tap **Player coun
 - If you add a step, add it to `count_step`, the check on `steps`, and `privacy.html`.
 
 ## Party
+Switched off for now: set `PARTY` to `true` at the top of `js/app.js` to bring back the home button, the help text and party links.
+
 Friends open a link and play the same holes at the same time. `js/party.js` runs the room over Supabase's live channels and the screens are in `js/app.js`. Nothing is stored. A party round is a normal daily built from the party code.
 
 Every hole has two crowns, one for the fewest strokes and one for the most points. Ties both get one, and the most crowns wins. If you change how a round plays, bump `VERSION` in `js/party.js` so nobody joins from an old page.

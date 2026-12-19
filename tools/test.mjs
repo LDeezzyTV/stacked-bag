@@ -20,12 +20,6 @@ assert.equal((await send({ kind: 'tour', seed: 'another', version: R.VERSION, mo
 assert.equal((await send({ kind: 'tour', seed: T.seed, version: R.VERSION, moves: [T.moves[0], { t: 'node', l: 0 }, { t: 'buyball' }] }))[0], 400);
 assert.equal((await send({ kind: 'delete' }))[0], 200); assert.deepEqual(gone, ['A']);
 console.log(`score server ok: daily ${D.points} points, Tour ${T.points} points over ${T.done} holes`);
-// The rookie rounds: all four can be finished, the dice are fair, and the Gamble button never turns up as a real card
-globalThis.document = { documentElement: { dataset: {} } }; const K = await import('../js/rookie.js'); let rolls = 0, good = 0;
-for (let i = 0; i < 400; i++) { const S = K.start(1 + i % 4, ['shelly']); let g = 0; while (S.phase !== 'over') { assert(g++ < 60, 'rookie round never ends'); if (S.phase === 'hole') { K.next(S); continue } const p = R.play(S, S.plain ? [S.sel[0], 99] : [best(S)], {}); assert(p.ok, p.why); for (const d of p.dice) { rolls++; good += d.ok } if (S.plain) K.deal(S) } assert.equal(S.holes.length, 3) }
-assert(Math.abs(good / rolls - .5) < .1, 'loaded dice'); assert(!Object.keys(R.CARDS).includes('gamble'));
-console.log(`rookie rounds ok: ${rolls} gambles, ${Math.round(good / rolls * 100)}% good`);
-
 // Club levels and stamps: a tour3 run that buys them replays the same on the server
 for (let seed = 0, bought = 0; !bought; seed++) { assert(seed < 40, 'never bought a level or a stamp'); const T = R.newTour('tour3-1797700000000-' + seed); R.act(T, { t: 'hire', id: T.offer[0] });
   for (let i = 0; i < 3000 && T.phase !== 'over' && T.done < 40; i++) { const p = T.phase;
