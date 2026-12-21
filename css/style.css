@@ -232,3 +232,4 @@ textarea{width:100%;height:130px;font:16px/1.4 Rubik,sans-serif;border-radius:11
 .invitebar{display:flex;align-items:center;gap:12px;background:linear-gradient(100deg,#3a2a00,#6b4c00);border:2px solid #ffd23f;border-radius:14px;padding:9px 12px;margin:12px 0 4px;color:#fff;font-size:15px;line-height:1.3}
 .invitebar span{flex:1;min-width:0}.invitebar b{color:#ffd23f}.invitebar small{display:block;color:#ffe9a8;font-size:13px;margin-top:2px}
 .invitebar button.go{width:auto;flex:none;min-height:40px;padding:0 16px;font-size:17px}
+.pinhow{margin:0 0 4px;padding-left:22px;line-height:1.4;font-size:15px}.pinhow li{margin:3px 0}.pinhow b{color:var(--win)}.keys{font-size:13px;margin:8px 0 0}

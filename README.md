@@ -97,6 +97,7 @@ Accounts work on any address the site is hosted at. The zip for game portals lea
 
 ## Closest to the pin
 One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^(−feet/30)`, and 100 only for a hole in one (inside 0.18 ft). New visitors and `?vs=p…` challenge links land here first.
+- The needle waits until the player taps **I'm ready**, under a three-line how-to. Taps are timed from the event's own timestamp, so a slow frame never moves where the needle stops.
 - Everything about the hole and the shot is in `js/pin.js`. `SWEEP` is how fast the needle crosses the bar. The tap is timed to the millisecond.
 - Shots go to `pin_shots` through `pin_shot()`, which keeps only the first shot per browser per day and returns `pin_stats()`: the count, how many you beat, a 20-bar chart and the 11 closest balls. Nobody can read the table directly.
 - `pin_score()` in the database must match `scoreOf()` in `pin.js`.
@@ -105,6 +106,9 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 
 ## Bring 3 friends
 Every link a player shares carries `r=<code>`, their own 8-letter code kept in localStorage (`stackedbag.ref`). A browser that opens a link with `r=` and has never played remembers it, and once it plays anything (a pin shot, a daily or a Tour) it is counted once through `credit_friend()`. `friend_count()` returns how many friends a code has brought. At 3 the player's ball turns gold. It only changes how the ball looks.
+
+## Graphics on Auto
+Phones start on Medium. Computers start on High, and on their first visit the game times a few real frames (`bench()` in `js/scene.js`). Slower than 14 ms a frame drops them to Medium. After that, the render loop in `js/app.js` lowers the pixel count and then the level whenever frames run slow. While a swing needle is up, and on menus, the 3D is drawn at 30 a second so the needle stays smooth.
 
 ## The address
 The game lives at https://stackedbag.app. The domain is registered at Cloudflare, and its DNS points at GitHub Pages (four A records for `@` and a `www` CNAME to `ldeezzytv.github.io`, all grey cloud / DNS only). The `CNAME` file in this repo tells GitHub Pages to serve it there, and the old github.io address redirects. `SITE.url` in `js/online.js` must match, or player counts stop.

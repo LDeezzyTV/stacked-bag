@@ -36,6 +36,7 @@ try{
 }catch(e){}
 
 const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.res=1; D.auto=touch?1:2 }   // older versions could push a phone up to desktop graphics
+const tapAt=(e,t0)=>{ const n=performance.now(), t=e?.timeStamp; return t>t0&&t<=n?t:n };   // when the tap actually landed, even if a slow frame held it up
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null, pend=null;   // pend: a Tour pick waiting for its confirm button                       // S is the game on screen, or null on the menu
 const keep=()=>{ creditFriend(); try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
@@ -62,19 +63,22 @@ async function load3D(){
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
     const st=new Stage(canvas,{calm,level:level()}); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
     const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
-    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05); st.draw(); last=performance.now(); if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready'); Portal.sdk.loaded();
+    stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05);
+    // A computer starts on High. Time a few real frames once, and drop to Medium if its graphics card can't keep up
+    if(D.level==='auto'&&!touch&&!D.bench){ if(D.auto>1&&st.bench()>14){ D.auto=1; st.setLevel(1); for(let i=0;i<8;i++) st.step(.05) } D.bench=1; keep() }   // anything slower after that, the loop below handles
+    st.draw(); last=performance.now(); if(!window.__still) requestAnimationFrame(loop); await breathe(); document.body.classList.add('ready'); Portal.sdk.loaded();
   }catch(e){ console.warn(e); canvas.hidden=true; document.body.classList.add('ready','flat') }
 }
 const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
-let last=0, span=0, count=0, calmFor=1.5, before=0, stuck=false; const LAZY=new Set(['map','shop','draft','loot','rest','event','over']);
+let last=0, span=0, count=0, calmFor=1.5, before=0, stuck=false, needling=false; const LAZY=new Set(['map','shop','draft','loot','rest','event','over']);
 function loop(now){
-  requestAnimationFrame(loop); const gap=now-last, lazy=!S||LAZY.has(S.phase); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
+  requestAnimationFrame(loop); const gap=now-last, lazy=!S||LAZY.has(S.phase)||(needling&&!!$('meter'))||(S.phase==='pin'&&!busy); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
   const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
   // On Auto, aim for 60: first draw fewer pixels, then drop a level. If fewer pixels didn't help, put them back
   if(D.level!=='auto'||stuck||!$('sheet').hidden||lazy){ span=count=0; return } if((calmFor-=dt)>0) return;
   span+=dt; count++; if(span<1.5||count<5) return; const avg=span/count; span=count=0; if(avg<.0205){ before=0; return }
   const helped=!before||avg<before*.93; calmFor=.6; before=avg;
-  if(helped&&D.res>.66) D.res=+(D.res*.86).toFixed(2); else if(D.auto>0&&avg>.026&&(avg<.0328||avg>.0345)){ D.auto--; D.res=1; before=0; calmFor=1.5; stage.setLevel(D.auto) } else{ stuck=true; if(!helped) D.res=1 }   // a steady 30 means the phone is saving battery
+  if((helped||!touch)&&D.res>.66) D.res=+(D.res*.86).toFixed(2); else if(D.auto>0&&avg>.026&&(!touch||avg<.0328||avg>.0345)){ D.auto--; D.res=1; before=0; calmFor=1.5; stage.setLevel(D.auto) } else{ stuck=true; if(!helped) D.res=1 }   // a steady 30 means the phone is saving battery
   stage.setRes(D.res); keep();
 }
 let shown='';
@@ -269,16 +273,16 @@ function timeUp(){ if(tossing){tossing=false;S.sel=[]} let u=R.plan(S,S.sel).ok?
 /* ---------- The swing: stop the needle once for distance, once for direction ----------
    The fancier the shot, the faster the needle and the smaller the sweet spot. Weather messes with it too. */
 async function meter(us){
-  const W=R.swingOf(S,us), aim=S.aim, sec=S.left??0, lane=(id,n,a,b)=>`<div class="lane" id="${id}"><b>${n}</b><div class="bar ${W.shake&&!calm?'quake':''}"><i class="zones"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`; busy=true; update();
+  const W=R.swingOf(S,us), aim=S.aim, sec=S.left??0, lane=(id,n,a,b)=>`<div class="lane" id="${id}"><b>${n}</b><div class="bar ${W.shake&&!calm?'quake':''}"><i class="zones"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`; busy=true; needling=true; update();
   $('fuel').hidden=$('line').hidden=true; $('hand').outerHTML=`<div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div>`; panel.querySelector('.row').innerHTML='<button class="go swingnow" id="swing" style="grid-column:1/-1">Swing!</button>'; fit();
   const one=(el,mid)=>new Promise(done=>{
     const needle=el.querySelector('.needle'), zones=el.querySelector('.zones'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false, x=0; el.classList.add('on');
     const look=n=>{ const t=(n-t0)/1000, q=(n-t0)/W.pass, f=q%2, l=f<1?f:2-f, c=mid+(W.wander||0)*.075*Math.sin(t*2.3+mid*9); return [W.slide?.5-.5*Math.cos(l*Math.PI):l,q,c] };
     const paint=n=>{ const [v,q,c]=look(n), t=(n-t0)/1000; needle.style.transform=`translateX(${v*wide}px)`; needle.style.opacity=W.blink&&t%.85>.62?0:1; if(W.wander||!zones.style.length) zones.style.cssText=`--c:${c*100}%;--p:${W.pure*100}%`; if(W.hide) zones.style.opacity=Math.max(.06,1-Math.max(0,t-.45)*1.6); return q };
     const end=n=>{ if(over||n-t0<90) return; over=true; removeEventListener('keydown',key); $('swing')?.removeEventListener('pointerdown',tap); const [v,q,c]=look(n), d=v-c, a=Math.abs(d), lv=q>6?3:a<=W.pure?0:a<=W.pure+.085?1:a<=W.pure+.2?2:3; paint(n); needle.style.opacity=1; zones.style.opacity=1; el.classList.remove('on'); el.classList.add('done','l'+lv); lv?sfx.tap():sfx.lift(); done(lv*(d<0?-1:1)||0) };
-    const tap=e=>{e.preventDefault();end(performance.now())}, key=e=>{ if(e.code==='Space'||e.code==='Enter') tap(e) }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',tap);
+    const tap=e=>{e.preventDefault();end(tapAt(e,t0))}, key=e=>{ if(!e.repeat&&(e.code==='Space'||e.code==='Enter')) tap(e) }; addEventListener('keydown',key); $('swing').addEventListener('pointerdown',tap);
     const go=n=>{ if(over||!needle.isConnected) return; paint(Math.max(n,t0))>6?end(n):requestAnimationFrame(go) }; requestAnimationFrame(go) });
-  const a=await one($('m0'),.5); if($('swing')) $('swing').textContent='Again!'; const b=await one($('m1'),W.mid);
+  const a=await one($('m0'),.5); if($('swing')) $('swing').textContent='Again!'; const b=await one($('m1'),W.mid); needling=false;
   return {aim,off:Math.sign(a)*[0,5,10,20][Math.abs(a)]||0,dir:b,sec};
 }
 const LONG={0:'right on distance',5:'a touch long',10:'long',20:'way long','-5':'a touch short','-10':'short','-20':'way short'}, WIDE={0:'dead straight',1:'a touch right',2:'right',3:'way right','-1':'a touch left','-2':'left','-3':'way left'};
@@ -448,15 +452,17 @@ function pinScreen(){
   if(m) return pinResult();
   stage.overCam(); stage.showAim([0,0],{to:[H.pin,H.ps],carry:len,zone:'green'}); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:'<b>One swing.</b> Closest to the pin wins.'}<br><span class="dim">Tap anywhere to stop the needle dead center, twice. 100 is a hole in one.</span></p><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" style="width:100%">Swing!</button>`);
-  pinSwing();
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:'<b>One swing.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li>A needle slides across. <b>Tap</b> to stop it in the white for distance.</li><li><b>Tap again</b> to stop the second one for direction.</li><li>Your one swing counts. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
+// The needle starts only once you say so
+function pinReady(){ const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
 // The needle runs at a steady speed, and where you stopped it is measured to the millisecond
 async function pinSwing(){
   const one=el=>new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
     const at=t=>{ const f=((t-t0)/Pin.SWEEP)%2; return f<1?f:2-f }, paint=t=>needle.style.transform=`translateX(${at(t)*wide}px)`;
-    const end=e=>{ if(e?.target?.closest?.('#side,#sheet,#toast')) return; e?.preventDefault?.(); if(over) return; const t=performance.now(); if(t-t0<120) return; over=true; navigator.vibrate?.(12); removeEventListener('keydown',key); removeEventListener('pointerdown',end); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); sfx.tap(); done(d) };
-    const key=e=>{ if(e.code==='Space'||e.code==='Enter') end(e) }; addEventListener('keydown',key); addEventListener('pointerdown',end);   // anywhere on the screen counts, so a thumb never misses the button
+    const end=e=>{ if(e?.target?.closest?.('#side,#sheet,#toast')) return; e?.preventDefault?.(); if(over) return; const t=tapAt(e,t0); if(t-t0<120) return; over=true; navigator.vibrate?.(12); removeEventListener('keydown',key); removeEventListener('pointerdown',end); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); sfx.tap(); done(d) };
+    const key=e=>{ if(!e.repeat&&(e.code==='Space'||e.code==='Enter')) end(e) }; addEventListener('keydown',key); addEventListener('pointerdown',end);   // anywhere on the screen counts, so a thumb never misses the button
     const go=t=>{ if(over||!needle.isConnected){ removeEventListener('pointerdown',end); removeEventListener('keydown',key); return } paint(t); requestAnimationFrame(go) }; requestAnimationFrame(go) });
   const a=await one($('m0')); if(!$('swing')) return; $('swing').textContent='Again!'; const b=await one($('m1')); if(S?.mode!=='pin') return;
   const k=S.key, H=S.hole, r=Pin.shot(H,a,b); D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; keep(); Count.step('start');
@@ -775,7 +781,7 @@ const DO={
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(){shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else pickHeat()}, newtour:()=>pickHeat(), heatgo:b=>startTour(+b.dataset.h||0),
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, pinready:pinReady, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
@@ -807,7 +813,7 @@ const DO={
   tell(b){const c=S.bag.find(c=>c.u==b.dataset.u);for(const x of $('sheet').querySelectorAll('.card'))x.setAttribute('aria-pressed',x===b);$('tell').textContent=CARDS[c.id].name+': '+about(c);sfx.tap()},
   choose(b){act({t:'choose',i:+b.dataset.i});sfx.ok();go()}, retry:standing,
   toggle(b){const k=b.dataset.k;D[k]=!D[k];b.setAttribute('aria-checked',D[k]);if(k==='sound'){sound.on=D.sound;sfx.weather(D.sound?stage.H?.weather:'')}if(k==='fast')stage.speed=D.fast?1.9:1;sfx.tap();save()},
-  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;D.res=1;before=0;stuck=false;if(D.level==='auto')D.auto=touch?1:2;calmFor=1.5;stage.setRes(1);stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
+  level(b){D.level=b.dataset.k==='auto'?'auto':+b.dataset.k;D.res=1;before=0;stuck=false;if(D.level==='auto'){D.auto=touch?1:2;D.bench=0}calmFor=1.5;stage.setRes(1);stage.setLevel(level());for(const x of b.parentNode.children)x.setAttribute('aria-selected',x===b);sfx.tap();save()},
   sharewin:b=>DO.share(b,partyText()),
   async share(b,t=shareText()){if(navigator.share&&touch)try{await navigator.share({text:t});return}catch(e){if(e.name==='AbortError')return}try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it anywhere.')}catch(e){if(!$('copytext')){b.parentNode.insertAdjacentHTML('afterend','<textarea id="copytext" readonly aria-label="Your score, ready to copy"></textarea>')}$('copytext').value=t;$('copytext').focus();$('copytext').select();fit()}}
 };
