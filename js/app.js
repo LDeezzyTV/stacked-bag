@@ -463,7 +463,7 @@ function pinScreen(){
   stage.overCam(); stage.hideAim(); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
   const run=pinStreak();
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b>🔥 ${run}-day streak.</b> Keep it going.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> Swing today to keep it.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
   const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
 // The needle starts only once you say so
@@ -533,10 +533,9 @@ async function flatFly(r){
 }
 // Your score, how you rank, your streak and a peek at tomorrow
 // Your streak, your best and your last 7 days, and what tomorrow's course is
-function pinHooks(k,m){ const run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score), week=Array.from({length:7},(_,i)=>{ const d=keyOf(Date.parse(k)-(6-i)*DAY), x=log.find(e=>e[0]===d); return `<i class="${d===k?'t':''} ${x?'':'x'}" style="height:${x?Math.max(8,x[1]):0}%"></i>` }).join('');
-  return `<div class="frow"><span>${run>1?`<b>🔥 ${run}-day streak</b>`:'<b>Day 1</b> of your streak'}<br><span class="dim">Best ${best.toFixed(2)}</span></span><span class="fspark" aria-label="Your last 7 pins">${week}</span></div>` }
-const WICON={meadow:'🍀',coast:'🌊',desert:'🌵',alpine:'❄️',autumn:'🍂',sakura:'🌸',volcano:'🌋',moon:'🌙'};
-const tomorrowOf=k=>{ const w=Pin.landOf(keyOf(Date.parse(k)+DAY)); return `${WICON[w]||'⛳'} <b>${WORLDS[w].name}</b>` };
+function pinHooks(k,m){ const run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score), week=Array.from({length:7},(_,i)=>{ const t=Date.parse(k)-(6-i)*DAY, d=keyOf(t), x=log.find(e=>e[0]===d); return `<span class="${d===k?'t':''} ${x?'':'x'}"><s><i style="height:${x?Math.max(10,x[1]):0}%"></i></s><em>${'SMTWTFS'[new Date(t).getUTCDay()]}</em></span>` }).join('');
+  return `<div class="frow"><span>${run>1?`<b class="beat">${run}-day streak</b>`:'<b>Day 1</b> of your streak'}<br><span class="dim">Best ${best.toFixed(2)}</span></span><span class="fspark wk" aria-label="Your last 7 pins">${week}</span></div>` }
+const tomorrowOf=k=>`<b>${WORLDS[Pin.landOf(keyOf(Date.parse(k)+DAY))].name}</b>`;
 function flatResult(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), wet=m.zone==='water'||m.zone==='out', run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score);
   const next=keyOf(Date.parse(k)+DAY), T2=Flat.themeOf(Pin.holeOf(next)), week=Array.from({length:7},(_,i)=>{ const d=keyOf(Date.parse(k)-(6-i)*DAY), x=log.find(e=>e[0]===d); return `<i class="${d===k?'t':''} ${x?'':'x'}" style="height:${x?Math.max(8,x[1]):0}%" title="${d}"></i>` }).join('');
@@ -561,7 +560,8 @@ function pinChart(h,score){
 function pinText(){
   const k=S.key, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), me=tag(Net.me?.name), st=pinStats, bar='🟩'.repeat(Math.round(m.score/10))+'⬜'.repeat(10-Math.round(m.score/10));
   const rank=st&&st.n>1?`\nBetter than ${((st.beat/(st.n-1))*100).toFixed(1)}% of ${num(st.n-1)} golfers`:'', dare=v?m.score>=v.p?`\nBeat ${v.name} by ${(m.score-v.p).toFixed(2)} 😤`:`\nLost to ${v.name} by ${(v.p-m.score).toFixed(2)}`:'';
-  return `Stacked Bag ⛳ Pin #${n}\n${Pin.feet(m.ft)} from the cup: ${m.score.toFixed(2)}\n${bar}${rank}${dare}\nThink you can beat me?\n${Net.address()}?vs=p${n}.${Math.round(m.score*100)}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
+  const run=pinStreak(), fire=run>1?`  🔥${run}`:'';
+  return `Stacked Bag ⛳ Pin #${n}\n${/\d/.test(Pin.feet(m.ft))?Pin.feet(m.ft)+' from the cup':Pin.feet(m.ft)}: ${m.score.toFixed(2)}${fire}\n${bar}${rank}${dare}\nThink you can beat me?\n${Net.address()}?vs=p${n}.${Math.round(m.score*100)}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
 }
 
 /* ---------- Dice: 4 or higher is good. The roll is already decided by the round, this shows it ---------- */
