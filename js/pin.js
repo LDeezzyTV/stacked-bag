@@ -9,7 +9,11 @@ export const CUP=.18;                         // feet. Inside this it drops
 export const SWEEP=620;                       // ms for the needle to cross the bar once. Faster is harder
 export const numberOf=key=>Math.round((Date.parse(key)-START)/DAY)+1;
 // The hole: a par 3 with today's seed. Calm weather, so it's only you against the needle
-export function holeOf(key){ const n=numberOf(key); return {...R.genHole(R.dice('pin'+key),3,{world:LANDS[n%LANDS.length]}),weather:'clear'} }
+// From Dec 26 the course is drawn at random from all eight, never the same two days running. Before that it went round five
+const MIX='2026-12-26', ALL=['meadow','coast','desert','alpine','autumn','sakura','volcano','moon'];
+const roll=key=>ALL[Math.floor(R.dice('land'+key)()*ALL.length)], before=key=>new Date(Date.parse(key)-DAY).toISOString().slice(0,10);
+export function landOf(key){ if(key<MIX) return LANDS[numberOf(key)%LANDS.length]; const w=roll(key), y=key===MIX?LANDS[numberOf(before(key))%LANDS.length]:roll(before(key)); return w!==y?w:ALL[(ALL.indexOf(w)+1)%ALL.length] }
+export function holeOf(key){ return {...R.genHole(R.dice('pin'+key),3,{world:landOf(key)}),weather:'clear'} }
 // The same formula the database uses, so the chart and your screen always agree
 export const scoreOf=ft=>ft<=CUP?100:Math.round(100*Math.exp(-ft/30)*100)/100;
 export const feet=ft=>ft>=999?'In the drink':ft<1?`${Math.max(1,Math.round(ft*12))} in`:`${Math.floor(ft)} ft ${Math.round((ft%1)*12)%12} in`;

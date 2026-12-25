@@ -20,6 +20,13 @@ export const sfx={
   level:()=>{[0,4,7,11,14].forEach((n,i)=>tone(440*Math.pow(2,n/12),i*.06,.3,{vol:.16,type:'triangle'}));hiss(.18,.6,{f:2400,to:6000,vol:.12,q:.6})},
   stamp:()=>{tone(140,0,.12,{to:70,vol:.55});hiss(0,.06,{f:900,vol:.35});[1568,2093].forEach((f,i)=>tone(f,.1+i*.06,.18,{vol:.12}))},
   shatter:()=>{for(let i=0;i<7;i++){hiss(i*.035,.09,{f:5200-i*350,vol:.32-i*.03,q:2.5});tone(2600+((i*977)%1400),i*.035,.05,{vol:.09,type:'square'})}tone(300,0,.2,{to:120,vol:.25,type:'triangle'})},
+  // The flat pin's set: soft wood, felt and bells, nothing sharp
+  ftick:()=>{tone(1250,0,.035,{vol:.07});tone(620,0,.05,{to:520,vol:.06})}, fready:()=>{tone(392,0,.12,{vol:.07});tone(587,.06,.16,{vol:.06})},
+  fswing:()=>hiss(0,.32,{f:280,to:1100,vol:.13,q:.9,type:'lowpass'}), fhit:()=>{tone(150,0,.13,{to:62,vol:.42});hiss(0,.03,{f:1100,vol:.16,q:.8})},
+  fland:()=>{tone(110,0,.09,{to:58,vol:.2});hiss(0,.06,{f:500,vol:.08,type:'lowpass'})}, fsand:()=>hiss(0,.26,{f:1300,to:450,vol:.16,q:.5,type:'lowpass'}),
+  fsplash:()=>{hiss(0,.5,{f:900,to:240,vol:.26,q:.6,type:'lowpass'});[392,523,466].forEach((f,i)=>tone(f,.1+i*.07,.12,{to:f*1.3,vol:.05}))},
+  fcup:()=>{tone(1046,0,.5,{vol:.1});tone(784,.09,.6,{vol:.09})}, fgood:()=>[523,659,784].forEach((f,i)=>tone(f,i*.07,.6,{vol:.08})),
+  face:()=>[523,659,784,1046,1318].forEach((f,i)=>{tone(f,i*.08,.9,{vol:.08});tone(f/2,i*.08,.9,{vol:.04})}),
   // a quiet background loop for rain and wind
   weather(w){ try{bed?.stop()}catch(e){} bed=null; const k={rain:[1900,.05],storm:[1300,.085],gale:[460,.11],snow:[320,.035],heat:[240,.02]}[w]; if(!k||!sound.on||!ctx||ctx.state!=='running') return; const n=ctx.createBufferSource(),b=ctx.createBiquadFilter(),g=ctx.createGain(),l=ctx.createOscillator(),lg=ctx.createGain(); n.buffer=noiseBuf; n.loop=true; b.type='bandpass'; b.Q.value=.5; b.frequency.value=k[0]; g.gain.value=k[1]; l.frequency.value=.13; lg.gain.value=k[0]*.35; l.connect(lg); lg.connect(b.frequency); n.connect(b); b.connect(g); g.connect(out); n.start(); l.start(); bed=n }
 };
