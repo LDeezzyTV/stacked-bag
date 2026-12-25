@@ -263,3 +263,18 @@ body.flat #toast{color:var(--fink);text-shadow:0 2px 0 var(--fcard),0 0 18px var
   body.flat #panel{inset:96px auto auto calc(50% + 8px);margin:0;width:min(440px,calc(50% - 30px));max-height:calc(100% - 116px)}
   #flat svg{left:auto;right:calc(50% + 8px);margin:0;top:96px;width:min(calc(50% - 30px),560px);height:calc(100% - 116px)}
 }
+/* ---------- Closest to the pin in 3D: a calmer, cleaner screen ---------- */
+body.pinui{--fsans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--fink:#fff;--fdim:#ffffffa8;--fwell:#ffffff12;--facc:#ffd46b;--ffair:#8fd16b;--fgreen:#ffffff;--fcard:#0b1d15}
+body.pinui #title{font:800 30px/1.05 var(--fsans);letter-spacing:-.02em}body.pinui #sub{font:600 14px/1.3 var(--fsans);margin-top:3px}body.pinui #top{text-shadow:0 1px 14px #000a,0 1px 2px #0006}
+body.pinui #panel{inset:auto 10px 10px;max-width:520px;border-radius:22px;background:#08180fe8;border:1px solid #ffffff17;box-shadow:0 12px 40px #0007;font-family:var(--fsans);padding:16px 16px 14px;max-height:calc(100% - 150px)}
+body.pinui #panel b{font-family:inherit;font-weight:800}body.pinui #panel .dim,body.pinui .ends{color:var(--fdim)}body.pinui #panel .text{color:#fff}body.pinui .beat{color:var(--facc)}
+body.pinui #panel .go{background:#fff;color:#0b1d15;box-shadow:none;font:800 19px/1.1 var(--fsans);border-radius:14px;letter-spacing:.01em}body.pinui #panel .alt{background:#ffffff1c;color:#fff;box-shadow:none;font:700 17px/1.1 var(--fsans);border-radius:14px}
+body.pinui .swingnow{min-height:62px;font-size:22px!important}body.pinui .pinsay{font-size:16px;margin:0 0 6px}body.pinui .pinhow{font-size:14px;color:var(--fdim);margin:0 0 2px;padding-left:20px}body.pinui .pinhow b{color:#fff}body.pinui .keys{font-size:12px;margin:8px 0 0}
+body.pinui #meter{gap:10px;padding:10px 0 12px}body.pinui .lane{grid-template-columns:78px minmax(0,1fr);opacity:.6}body.pinui .lane.on,body.pinui .lane.done{opacity:1}
+body.pinui .lane>b,body.pinui .lane.done>b{color:#fff;font:700 12px/1.1 var(--fsans);letter-spacing:.09em;text-transform:uppercase}body.pinui .lane.l3>b{color:#ff9b8a}
+body.pinui .bar{background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff1c;height:38px;border-radius:10px}
+body.pinui .zones{inset:0;border-radius:10px;background:linear-gradient(90deg,transparent 0 calc(var(--c) - 20%),#8fd16b26 0 calc(var(--c) - 8.5%),#8fd16b66 0 calc(var(--c) - var(--p)),#ffffffe6 0 calc(var(--c) + var(--p)),#8fd16b66 0 calc(var(--c) + 8.5%),#8fd16b26 0 calc(var(--c) + 20%),transparent 0)}
+body.pinui .lane:not(.on,.done) .zones{opacity:.8}body.pinui .needle{background:#fff;box-shadow:0 0 0 2px #0b1d15,0 0 14px #ffffffaa;width:5px;margin-left:-2.5px;top:-5px;bottom:-5px}
+body.pinui #toast{font:800 42px/1.05 var(--fsans);letter-spacing:-.03em}body.pinui #toast b{font-family:inherit}body.pinui #toast span{font:600 16px var(--fsans)}
+body.pinui .pinrank{margin:6px 0 4px}body.pinui .pinrank b{color:var(--facc)}body.pinui .pinchart{max-height:84px}body.pinui .pinchart rect{fill:#ffffff24}body.pinui .pinchart rect.me{fill:var(--facc)}body.pinui .pinchart text{fill:var(--fdim);font-family:var(--fsans)}body.pinui .pinchart text.you{fill:var(--facc);font:800 14px var(--fsans)}
+body.pinui #pinstats svg~p{font-size:13px;margin:2px 0 0}body.pinui .fbig{color:#fff}body.pinui .ffeet{color:var(--facc)}body.pinui #side .round{background:#08180fb3}

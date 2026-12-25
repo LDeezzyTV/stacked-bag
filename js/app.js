@@ -69,7 +69,7 @@ let stage=blankStage(); const level=()=>D.level==='auto'?D.auto:+D.level, canvas
 async function load3D(){
   try{
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
-    const st=new Stage(canvas,{calm,level:level()}); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
+    const st=new Stage(canvas,{calm,level:level()}); st.tidy=S?.mode==='pin'; if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
     const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
     stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05);
     // A computer starts on High. Time a few real frames once, and drop to Medium if its graphics card can't keep up
@@ -90,7 +90,7 @@ function loop(now){
   stage.setRes(D.res); keep();
 }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=S?.mode==='pin'; stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
 const fit=()=>{ if(flatNow) document.body.style.setProperty('--fbot',(panel.offsetHeight+24)+'px'); const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96),panel.classList.contains('home')?0:panel.offsetHeight*(panel.classList.contains('play')?.86:1)-26) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
@@ -121,7 +121,7 @@ let inPlay=false;
 function render(){
   if(Party.code&&Party.room) catchUp();
   const on=S?.phase==='play'&&!!S.teed; if(on!==inPlay) Portal.sdk.playing(inPlay=on);
-  const ph=S?.phase??'home', flat=S?.mode==='pin'&&flatOn(); if(flat!==flatNow){ flatNow=flat; document.body.classList.toggle('flat',flat); if(!flat){ Flat.unmount(); document.body.classList.remove('fdark') } } if(!flat) want3D(); $('clock').hidden=true; $('chain').hidden=true; hud();
+  const ph=S?.phase??'home', flat=S?.mode==='pin'&&flatOn(); if(flat!==flatNow){ flatNow=flat; document.body.classList.toggle('flat',flat); if(!flat){ Flat.unmount(); document.body.classList.remove('fdark') } } if(!flat) want3D(); document.body.classList.toggle('pinui',S?.mode==='pin'&&!flat); $('clock').hidden=true; $('chain').hidden=true; hud();
   $('side').innerHTML=S?.plain?`<button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:S?`<button class="round" data-do="bag" aria-label="Your bag, ${S.bag.length} cards">${icon('bag')}<em>${S.bag.length}</em></button><button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:live()?(Net.me?`<button id="acct" class="in" data-do="account" aria-label="Your account">${face(CREW[Net.me.face]?Net.me.face:'bob')}</button>`:'<button id="acct" data-do="account">Sign up</button>'):'';
   // While you play, each caddie's face comes with what they do, so you never have to remember. Tap the arrow to fold it away
   const says=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length&&D.crewText!==false, fold=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length?`<button class="crewfold" data-do="crewtext" aria-label="${says?'Hide':'Show'} what your caddies do">${says?'▾':'▸'}</button>`:'';
@@ -459,9 +459,10 @@ function pinScreen(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), len=Math.round(Math.hypot(H.pin,H.ps));
   heading(`Pin #${n}`,`${len} yards, ${WORLDS[H.world].name}`); setScene(H); stage.tee(0); stage.setCrew([]);
   if(m) return pinResult();
-  stage.overCam(); stage.showAim([0,0],{to:[H.pin,H.ps],carry:len,zone:'green'}); stage.hold(CARDS.iron7.art);
+  stage.overCam(); stage.hideAim(); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:'<b>One swing.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li>A needle slides across. <b>Tap</b> to stop it in the white for distance.</li><li><b>Tap again</b> to stop the second one for direction.</li><li>Your one swing counts. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  const run=pinStreak();
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b>🔥 ${run}-day streak.</b> Keep it going.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
   const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
 // The needle starts only once you say so
@@ -491,8 +492,8 @@ function pinResult(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n);
   stage.holeCam(); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!m.zone||(m.zone!=='water'&&m.zone!=='out'&&m.score<100); const b=stage.at(m.at); b.y+=.17; stage.ball.position.copy(b) }
   const vs=v?m.score>=v.p?`<p class="mid">You beat ${esc(v.name)} by <b>${(m.score-v.p).toFixed(2)}</b>.</p>`:`<p class="mid">${esc(v.name)} wins by <b>${(v.p-m.score).toFixed(2)}</b>.</p>`:'';
-  put('',`<div class="pinres"><h2 class="big">${Pin.feet(m.ft)}</h2><p class="pinscore"><b>${m.score.toFixed(2)}</b><span>/ 100</span></p></div>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>
-    <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="home">Main menu</button></div><p class="dim mid">Next pin in ${untilNext()}.</p>`);
+  put('',`<div class="fres"><p class="fbig">${m.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(m)}${m.score===100?' · hole in one!':''}</p></div>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>${pinHooks(k,m)}
+    <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="home">Main menu</button></div><p class="dim mid ftmrw">Tomorrow: ${tomorrowOf(k)} · new pin in ${untilNext()}</p>`);
   if(v&&m.score>=v.p&&!m.cheered){ m.cheered=1; keep(); sfx.win(); confetti(panel,26) }
   pinLoad();
 }
@@ -500,8 +501,7 @@ async function pinLoad(){
   if(!live()) return; const k=S.key, m=pinRec(k), G=S;
   try{ pinStats=m.sent?await Pin.stats(k):await Pin.send(k,m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if($('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)}. <button class="text" data-do="pin">Try again</button></p>`; return }
   if(S!==G||!$('pinstats')) return; const st=pinStats, others=st.n-1, pct=others>0?st.beat/others*100:100;
-  const cols=['#ff6a55','#ffd23f','#3fa9f5','#b0ea68','#ff8ab8','#c58bff','#ffffff','#7fe08a','#f7b92a','#6fd0e0','#ff9a3d'];
-  stage.setRivals?.(st.balls.map((b,i)=>({id:'pin'+i,at:[b.dy,b.ds],color:cols[i%cols.length]}))); if(flatNow) Flat.setRivals(st.balls);
+  stage.setRivals?.(st.balls.map((b,i)=>({id:'pin'+i,at:[b.dy,b.ds],color:'#f2f5f0'}))); if(flatNow) Flat.setRivals(st.balls);
   $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p>${pinChart(st.hist,m.score)}${st.balls.length?`<p class="dim mid">Today's closest: ${st.balls.slice(0,3).map(b=>`${esc(b.name||'Someone')} ${Pin.feet(b.ft)}`).join(', ')}</p>`:''}`; fit();
 }
 // 20 bars of 5 points each, like the daily trivia charts. Yours is lit up
@@ -531,6 +531,11 @@ async function flatFly(r){
   await wait(calm?0:650);
 }
 // Your score, how you rank, your streak and a peek at tomorrow
+// Your streak, your best and your last 7 days, and what tomorrow's course is
+function pinHooks(k,m){ const run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score), week=Array.from({length:7},(_,i)=>{ const d=keyOf(Date.parse(k)-(6-i)*DAY), x=log.find(e=>e[0]===d); return `<i class="${d===k?'t':''} ${x?'':'x'}" style="height:${x?Math.max(8,x[1]):0}%"></i>` }).join('');
+  return `<div class="frow"><span>${run>1?`<b>🔥 ${run}-day streak</b>`:'<b>Day 1</b> of your streak'}<br><span class="dim">Best ${best.toFixed(2)}</span></span><span class="fspark" aria-label="Your last 7 pins">${week}</span></div>` }
+const WICON={meadow:'🍀',coast:'🌊',desert:'🌵',alpine:'❄️',autumn:'🍂',sakura:'🌸',volcano:'🌋',moon:'🌙'};
+const tomorrowOf=k=>{ const w=Pin.landOf(keyOf(Date.parse(k)+DAY)); return `${WICON[w]||'⛳'} <b>${WORLDS[w].name}</b>` };
 function flatResult(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), wet=m.zone==='water'||m.zone==='out', run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score);
   const next=keyOf(Date.parse(k)+DAY), T2=Flat.themeOf(Pin.holeOf(next)), week=Array.from({length:7},(_,i)=>{ const d=keyOf(Date.parse(k)-(6-i)*DAY), x=log.find(e=>e[0]===d); return `<i class="${d===k?'t':''} ${x?'':'x'}" style="height:${x?Math.max(8,x[1]):0}%" title="${d}"></i>` }).join('');
