@@ -13,7 +13,9 @@ export const numberOf=key=>Math.round((Date.parse(key)-START)/DAY)+1;
 const MIX='2026-12-26', ALL=['meadow','coast','desert','alpine','autumn','sakura','volcano','moon'];
 const roll=key=>ALL[Math.floor(R.dice('land'+key)()*ALL.length)], before=key=>new Date(Date.parse(key)-DAY).toISOString().slice(0,10);
 export function landOf(key){ if(key<MIX) return LANDS[numberOf(key)%LANDS.length]; const w=roll(key), y=key===MIX?LANDS[numberOf(before(key))%LANDS.length]:roll(before(key)); return w!==y?w:ALL[(ALL.indexOf(w)+1)%ALL.length] }
-export function holeOf(key){ return {...R.genHole(R.dice('pin'+key),3,{world:landOf(key)}),weather:'clear'} }
+// From Dec 26 no sand or pond runs out into the water or out of bounds along the sides: it's trimmed back, or dropped if little is left
+function tidy(H){ const wet=k=>k==='water'||k==='out'; H.haz=H.haz.map(h=>{ const side=h.c<0?0:1, room=R.WILD-2-Math.abs(h.c); return wet(H.edge[side])&&h.w>room?{...h,w:room}:h }).filter(h=>h.w>=6); return H }
+export function holeOf(key){ const H={...R.genHole(R.dice('pin'+key),3,{world:landOf(key)}),weather:'clear'}; return key<MIX?H:tidy(H) }
 // The same formula the database uses, so the chart and your screen always agree
 export const scoreOf=ft=>ft<=CUP?100:Math.round(100*Math.exp(-ft/30)*100)/100;
 export const feet=ft=>ft>=999?'In the drink':ft<1?`${Math.max(1,Math.round(ft*12))} in`:`${Math.floor(ft)} ft ${Math.round((ft%1)*12)%12} in`;
