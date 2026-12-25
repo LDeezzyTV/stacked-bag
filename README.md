@@ -107,10 +107,11 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 ## Bring 3 friends
 Every link a player shares carries `r=<code>`, their own 8-letter code kept in localStorage (`stackedbag.ref`). A browser that opens a link with `r=` and has never played remembers it, and once it plays anything (a pin shot, a daily or a Tour) it is counted once through `credit_friend()`. `friend_count()` returns how many friends a code has brought. At 3 the player's ball turns gold. It only changes how the ball looks.
 
-## The flat pin (preview)
-A 2D version of Closest to the pin, drawn top-down in SVG by `js/flat.js` from the same shapes `zoneAt()` uses, so the drawing always matches where the ball lands. Turn it on for a browser with `?new=1` (`?new=0` turns it off). While it's up the 3D isn't drawn, and if it's the first screen the 3D doesn't load until you leave it.
-- Each course has its own colors (`THEMES`). From Dec 26 the pin's course is picked at random from all eight each day (`landOf()` in `js/pin.js`), never twice in a row.
-- The result shows your pin streak, best and last 7 days (`D.pinLog`, this browser only), and tomorrow's course. Practice swings are never saved or sent.
+## Closest to the pin look
+The pin uses a calmer version of the 3D course: `stage.tidy` (set when the mode is `pin`) leaves out the crowd and the golf cart and shrinks the flag, the aim dots are hidden, and other players' balls are soft white. `body.pinui` in `css/style.css` gives the pin its own clean screen.
+- From Dec 26 the pin's course is picked at random from all eight each day (`landOf()` in `js/pin.js`), never twice in a row, and sand or ponds beside water or out of bounds are trimmed back from the edge (`tidy()`).
+- The result shows your pin streak, best and last 7 days (`D.pinLog`, this browser only), and tomorrow's course.
+- `js/flat.js` is a retired 2D version (Logan preferred the 3D). It no longer turns on.
 
 ## Graphics on Auto
 Phones start on Medium. Computers start on High, and on their first visit the game times a few real frames (`bench()` in `js/scene.js`). Slower than 14 ms a frame drops them to Medium. After that, the render loop in `js/app.js` lowers the pixel count and then the level whenever frames run slow. While a swing needle is up, and on menus, the 3D is drawn at 30 a second so the needle stays smooth.

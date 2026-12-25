@@ -39,8 +39,9 @@ try{
 const touch=matchMedia('(pointer:coarse)').matches; if(D.gfx!==3){ D.gfx=3; D.res=1; D.auto=touch?1:2 }   // older versions could push a phone up to desktop graphics
 // The flat pin is in preview: stackedbag.app/?new=1 turns it on for this browser, ?new=0 turns it off
 const FLAT='stackedbag.flat';
-try{ const q=new URLSearchParams(location.search); if(q.has('new')){ if(q.get('new')==='0') localStorage.removeItem(FLAT); else localStorage.setItem(FLAT,'1'); q.delete('new'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) } }catch(e){}
-const flatOn=()=>{ try{ return localStorage.getItem(FLAT)==='1' }catch(e){ return false } };
+// The flat 2D preview is retired: Logan picked the cleaned-up 3D pin. Anyone who turned it on goes back to 3D
+try{ localStorage.removeItem(FLAT); const q=new URLSearchParams(location.search); if(q.has('new')){ q.delete('new'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) } }catch(e){}
+const flatOn=()=>false;
 // While the flat pin is up the 3D isn't drawn, and if the pin is the first thing you see the 3D doesn't even load until you leave it
 let flatNow=false, started3D=false;
 const want3D=()=>{ if(started3D) return; started3D=true; load3D() };
