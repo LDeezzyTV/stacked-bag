@@ -467,7 +467,9 @@ function pinScreen(){
   const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
 // The needle starts only once you say so
-function pinReady(){ const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
+// A pin left open past midnight (phones keep tabs alive for days) switches to today's pin instead of sending a swing the server will refuse
+function freshPin(){ if(S?.mode!=='pin'||S.practice||S.key===today()||busy||document.querySelector('#meter .lane.on')) return false; pinStart(); toast('New day, new pin',`Pin #${Pin.numberOf(today())} is ready.`,'',2200); return true }
+function pinReady(){ if(freshPin()) return; const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
 // The needle runs at a steady speed, and where you stopped it is measured to the millisecond
 async function pinSwing(){
   const one=el=>new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
@@ -500,7 +502,7 @@ function pinResult(){
 }
 async function pinLoad(){
   if(!live()) return; const k=S.key, m=pinRec(k), G=S;
-  try{ pinStats=m.sent?await Pin.stats(k):await Pin.send(k,m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if($('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)}. <button class="text" data-do="pin">Try again</button></p>`; return }
+  try{ pinStats=m.sent?await Pin.stats(k):await Pin.send(k,m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if($('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)}. <button class="text" data-do="pin">${/closed/.test(e.message)?"Play today's pin":'Try again'}</button></p>`; return }
   if(S!==G||!$('pinstats')) return; const st=pinStats, others=st.n-1, pct=others>0?st.beat/others*100:100;
   stage.setRivals?.(st.balls.map((b,i)=>({id:'pin'+i,at:[b.dy,b.ds],color:'#f2f5f0'}))); if(flatNow) Flat.setRivals(st.balls);
   $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p>${pinChart(st.hist,m.score)}${st.balls.length?`<p class="dim mid">Today's closest: ${st.balls.slice(0,3).map(b=>`${esc(b.name||'Someone')} ${Pin.feet(b.ft)}`).join(', ')}</p>`:''}`; fit();
@@ -898,8 +900,8 @@ panel.addEventListener('pointerleave',()=>{ if(ghost!=null){ ghost=null; update(
 $('view').addEventListener('pointerdown',()=>{ if(busy&&!D.fast){ stage.speed=3.2; const t=setInterval(()=>{if(!busy){stage.speed=D.fast?1.9:1;clearInterval(t)}},80) } });
 addEventListener('keydown',e=>{ if(e.target.matches('input,textarea')) return; if(e.key==='Escape'&&!$('sheet').hidden) return shut(); if(S?.phase!=='play'||!S.teed||busy||!$('sheet').hidden) return; const i=+e.key-1; if(i>=0&&i<S.hand.length) panel.querySelectorAll('#hand .card')[i].click(); else if(e.key==='Enter'&&e.target===document.body) $('hit').click(); else if(e.key==='s') $('swap').click(); else if(e.key==='ArrowLeft') $('left').click(); else if(e.key==='ArrowRight') $('right').click() });
 for(const ev of ['pagehide','visibilitychange']) addEventListener(ev,save,true);
-addEventListener('visibilitychange',()=>sound.pause(document.hidden));   // no rain in your pocket
-setInterval(()=>{ if(!S&&!Party.code&&$('sheet').hidden) render() },60000);
+addEventListener('visibilitychange',()=>{ sound.pause(document.hidden); if(!document.hidden) freshPin() });   // no rain in your pocket
+setInterval(()=>{ if(!S&&!Party.code&&$('sheet').hidden) render(); else freshPin() },60000);
 Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sync(); if(S&&!aside()&&!busy&&S.phase!=='play') S=D[S.mode]||S } if(!S) render(); arrive() }).catch(e=>console.warn('online',e));
 
 /* ---------- Start ---------- */
