@@ -463,7 +463,8 @@ function pinScreen(){
   stage.overCam(); stage.hideAim(); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
   const run=pinStreak();
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> Swing today to keep it.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> Swing today to keep it.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><p class="mid pinlead" id="pinlead"></p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  pinLead(k);
   const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
 // The needle starts only once you say so
@@ -505,7 +506,7 @@ async function pinLoad(){
   try{ pinStats=m.sent?await Pin.stats(k):await Pin.send(k,m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if($('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)}. <button class="text" data-do="pin">${/closed/.test(e.message)?"Play today's pin":'Try again'}</button></p>`; return }
   if(S!==G||!$('pinstats')) return; const st=pinStats, others=st.n-1, pct=others>0?st.beat/others*100:100;
   stage.setRivals?.(st.balls.map((b,i)=>({id:'pin'+i,at:[b.dy,b.ds],color:'#f2f5f0'}))); if(flatNow) Flat.setRivals(st.balls);
-  $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p>${pinChart(st.hist,m.score)}${st.balls.length?`<p class="dim mid">Today's closest: ${st.balls.slice(0,3).map(b=>`${esc(b.name||'Someone')} ${Pin.feet(b.ft)}`).join(', ')}</p>`:''}`; fit();
+  $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p>${pinBoard(st,m)}`; fit();
 }
 // 20 bars of 5 points each, like the daily trivia charts. Yours is lit up
 /* ---------- The flat pin (preview) ---------- */
@@ -555,6 +556,11 @@ function pinTryCard(){
   put('pin2d',`<div class="fres"><p class="fbig">${r.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(r)} · practice</p></div><p class="dim mid">Practice swings don't count. Your real one is the first swing of the day.</p><div class="row even"><button class="go" data-do="pinpractice">Again</button><button class="alt" data-do="pinmine">My real score</button></div>`);
   if(!fresh) Flat.place(r.at,wet); Flat.zoom(r.at,{ms:fresh&&!calm?700:0,label:pinLabel(r)});
 }
+// Today's leader on the pin screen, so you know what you're aiming at
+function pinLead(k){ if(!live()) return; Pin.stats(k).then(st=>{ const el=$('pinlead'), b=st?.balls?.[0]; if(!el||S?.key!==k) return; el.innerHTML=b&&b.ft<999?`Leader: <b>${esc(b.name||'a guest')}</b>, ${Pin.feet(b.ft)} from the cup`:"No one's on the green yet today. Be the first."; fit() }).catch(()=>{}) }
+// Today's top 5 with how far each ball finished from the cup. If you're not in it, you're added at the bottom with your place
+function pinBoard(st,m){ const all=[...(st.balls||[]),{me:1,ft:m.ft}].sort((a,b)=>a.ft-b.ft), i=all.findIndex(r=>r.me), top=i<5?all.slice(0,5):[...all.slice(0,4),all[i]], place=r=>r.me&&i>=5?Math.max(i+1,st.n-st.beat):all.indexOf(r)+1;
+  return `<p class="pinboardh">Today's leaderboard</p><ol class="pinboard">${top.map(r=>`<li class="${r.me?'me':''}"><span>${place(r)}</span><b>${r.me?'You':esc(r.name||'Guest')}</b><em>${r.me?pinLabel(m):r.ft>=999?'Missed':Pin.feet(r.ft)}</em></li>`).join('')}</ol>` }
 function pinChart(h,score){
   const top=Math.max(1,...h), mine=Math.min(19,Math.floor(score/5)), w=300, ht=96, bw=w/20;
   return `<svg class="pinchart" viewBox="0 -16 ${w} ${ht+34}" role="img" aria-label="How everyone scored today">${h.map((c,i)=>{ const y=c?Math.max(3,c/top*ht):1; return `<rect x="${i*bw+1}" y="${ht-y}" width="${bw-2}" height="${y}" rx="2" class="${i===mine?'me':''}"/>` }).join('')}
@@ -563,7 +569,7 @@ function pinText(){
   const k=S.key, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), me=tag(Net.me?.name), st=pinStats, bar='🟩'.repeat(Math.round(m.score/10))+'⬜'.repeat(10-Math.round(m.score/10));
   const rank=st&&st.n>1?`\nBetter than ${((st.beat/(st.n-1))*100).toFixed(1)}% of ${num(st.n-1)} golfers`:'', dare=v?m.score>=v.p?`\nBeat ${v.name} by ${(m.score-v.p).toFixed(2)} 😤`:`\nLost to ${v.name} by ${(v.p-m.score).toFixed(2)}`:'';
   const run=pinStreak(), fire=run>1?`  🔥${run}`:'';
-  return `Stacked Bag ⛳ Pin #${n}\n${/\d/.test(Pin.feet(m.ft))?Pin.feet(m.ft)+' from the cup':Pin.feet(m.ft)}: ${m.score.toFixed(2)}${fire}\n${bar}${rank}${dare}\nThink you can beat me?\n${Net.address()}?vs=p${n}.${Math.round(m.score*100)}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
+  return `Stacked Bag ⛳ Pin #${n}\n${/\d/.test(pinLabel(m))?pinLabel(m)+' from the cup':pinLabel(m)}: ${m.score.toFixed(2)}${fire}\n${bar}${rank}${dare}\nThink you can beat me?\n${Net.address()}?vs=p${n}.${Math.round(m.score*100)}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
 }
 
 /* ---------- Dice: 4 or higher is good. The roll is already decided by the round, this shows it ---------- */
