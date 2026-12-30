@@ -3,9 +3,10 @@
 // Results are anonymous: a random id for this browser, how far it finished from the cup, and a name if you're signed in.
 import * as R from './rules.js';
 import {SITE,live} from './online.js';
+import {CUP,scoreOf,tidy} from './trio.js';
+export {CUP,scoreOf};                         // CUP is in feet. Inside it the ball drops
 
 const START=Date.parse('2026-12-18'), DAY=864e5, LANDS=['meadow','coast','desert','alpine','autumn','meadow','coast'];
-export const CUP=.18;                         // feet. Inside this it drops
 export const SWEEP=620;                       // ms for the needle to cross the bar once. Faster is harder
 export const numberOf=key=>Math.round((Date.parse(key)-START)/DAY)+1;
 // The hole: a par 3 with today's seed. Calm weather, so it's only you against the needle
@@ -13,11 +14,7 @@ export const numberOf=key=>Math.round((Date.parse(key)-START)/DAY)+1;
 const MIX='2026-12-26', ALL=['meadow','coast','desert','alpine','autumn','sakura','volcano','moon'];
 const roll=key=>ALL[Math.floor(R.dice('land'+key)()*ALL.length)], before=key=>new Date(Date.parse(key)-DAY).toISOString().slice(0,10);
 export function landOf(key){ if(key<MIX) return LANDS[numberOf(key)%LANDS.length]; const w=roll(key), y=key===MIX?LANDS[numberOf(before(key))%LANDS.length]:roll(before(key)); return w!==y?w:ALL[(ALL.indexOf(w)+1)%ALL.length] }
-// From Dec 26 no sand or pond runs out into the water or out of bounds along the sides: it's trimmed back, or dropped if little is left
-function tidy(H){ const wet=k=>k==='water'||k==='out'; H.haz=H.haz.map(h=>{ const side=h.c<0?0:1, room=R.WILD-2-Math.abs(h.c); return wet(H.edge[side])&&h.w>room?{...h,w:room}:h }).filter(h=>h.w>=6); return H }
 export function holeOf(key){ const H={...R.genHole(R.dice('pin'+key),3,{world:landOf(key)}),weather:'clear'}; return key<MIX?H:tidy(H) }
-// The same formula the database uses, so the chart and your screen always agree
-export const scoreOf=ft=>ft<=CUP?100:Math.round(100*Math.exp(-ft/30)*100)/100;
 export const feet=ft=>ft>=999?'In the drink':ft<1?`${Math.max(1,Math.round(ft*12))} in`:`${Math.floor(ft)} ft ${Math.round((ft%1)*12)%12} in`;
 // p and d are how far each tap was from the middle of the bar, from -.5 to .5. Long and right are plus
 export function shot(H,p,d){
@@ -28,12 +25,14 @@ export function shot(H,p,d){
 }
 // Where the ball first comes down, so it can hop and roll to exactly where shot() says it finished. Only for show: the score never changes.
 // Sand, water and out of bounds stop it dead. back means it lands past its spot and spins back. The run never crosses trouble, and never rolls over the cup
-export function runOut(H,r){
-  const dead={land:r.at,back:false,plug:true}, dry=z=>['green','hole','fairway','rough'].includes(z), putt=z=>z==='green'||z==='hole'; if(r.wet||!dry(r.zone)) return dead;
-  const len=Math.hypot(...r.at), uy=r.at[0]/len, us=r.at[1]/len, dy=r.at[0]-H.pin, ds=r.at[1]-H.ps, past=dy*uy+ds*us, off=Math.abs(dy*us-ds*uy)*3, over=past>0&&off<2&&r.score<100;
+// The daily also hits from down the hole (from), and its long shots run further (lay)
+export function runOut(H,r,{from=[0,0],lay=false}={}){
+  const dead={land:r.at,back:false,plug:true}, dry=z=>['green','hole','fairway','rough'].includes(z)||(lay&&z==='path'), putt=z=>z==='green'||z==='hole'; if(r.wet||!dry(r.zone)) return dead;
+  const ay=r.at[0]-from[0], as=r.at[1]-from[1], len=Math.hypot(ay,as)||1, uy=ay/len, us=as/len, most=len*.35, dy=r.at[0]-H.pin, ds=r.at[1]-H.ps, past=dy*uy+ds*us, off=Math.abs(dy*us-ds*uy)*3, over=past>0&&off<2&&r.score<100;
   const spot=d=>[r.at[0]-uy*d,r.at[1]-us*d], safe=d=>{ for(let k=0;k<=1;k+=.1) if(!dry(R.zoneAt(H,...spot(d*k)))) return false; return true };
   if(putt(r.zone)&&r.score<100&&(over||Math.floor(r.ft*100)%4===0)&&!(past<0&&off<2)) for(const d of [4,3,2,1.2]) if(putt(R.zoneAt(H,...spot(-d)))&&safe(-d)) return {land:spot(-d),back:true,plug:false};
-  for(let d=over?Math.min(6,past-.4):r.zone==='rough'?3:r.zone==='fairway'?9:6.5;d>.3;d*=.7) if(safe(d)) return {land:spot(d),back:false,plug:false};
+  if(lay){ for(let d=Math.min(most,r.zone==='rough'?6:17);d>1;d*=.7) if(safe(d)) return {land:spot(d),back:false,plug:false}; return dead }
+  for(let d=Math.min(most,over?Math.min(6,past-.4):r.zone==='rough'?3:r.zone==='fairway'?9:6.5);d>.3;d*=.7) if(safe(d)) return {land:spot(d),back:false,plug:false};
   return dead;
 }
 // This browser's id. Random, and it only says "the same browser as yesterday"
@@ -43,6 +42,9 @@ const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{metho
 export const online=()=>live();
 export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,p_dy:r.at[0],p_ds:r.at[1],p_name:name||null});
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
+// The daily's three holes: only the taps go up. The server plays them back, works out the score and saves your first round of the day
+export async function trioSend(key,moves,name){ let r; try{ r=await fetch(SITE.api+'/functions/v1/score',{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify({kind:'trio',day:key,sid:sid(),name:name||'',moves})}) }catch(e){ throw Error('Could not reach the scores') } const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(Error(r.status===400&&j.error||'Could not reach the scores'),{code:r.status}); return j }
+export const trioBoard=(key,week=false)=>rpc('trio_board',{p_day:key,p_sid:sid(),p_week:week});
 // Leagues: a private board of friends. p_sid says which player this browser is
 export const leagues=day=>rpc('league_mine',{p_sid:sid(),p_day:day}), leaguePeek=(code,day)=>rpc('league_peek',{p_code:code,p_sid:sid(),p_day:day});
 export const leagueMake=(name,me,day)=>rpc('league_make',{p_sid:sid(),p_name:name,p_me:me,p_day:day}), leagueJoin=(code,me,day)=>rpc('league_join',{p_code:code,p_sid:sid(),p_me:me,p_day:day}), leagueLeave=(code,who)=>rpc('league_leave',{p_code:code,p_sid:sid(),p_who:who||null});

@@ -13,7 +13,8 @@ Deno.serve(makeHandler({
   who: async (auth: string) => { if (!auth.startsWith('Bearer ')) return null; const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: pub, authorization: auth } }); return r.ok ? (await r.json()).id as string : null },
   db: {
     hasProfile: async (id: string) => (await (await ok(await fetch(`${url}/rest/v1/profiles?id=eq.${id}&select=id`, { headers: admin }))).json()).length > 0,
-    addScore: async (row: unknown) => { await replaceOld(row); await add('scores')(row) }, addTour: add('tours'),
+    addScore: async (row: unknown) => { await replaceOld(row); await add('scores')(row) }, addTour: add('tours'), addTrio: add('trio_rounds'),
+    trioBoard: async (p_day: string, p_sid: string) => (await ok(await fetch(`${url}/rest/v1/rpc/trio_board`, { method: 'POST', headers: admin, body: JSON.stringify({ p_day, p_sid }) }))).json(),
     remove: async (id: string) => { await ok(await fetch(`${url}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: admin })) }
   }
 }));

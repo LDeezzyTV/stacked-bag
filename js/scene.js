@@ -364,6 +364,9 @@ export class Stage{
   heroCam(){ this.snug=0; this.ringsHide(); this.follow='hero'; this.ease=2 }
   overCam(){ this.snug=0; this.ringsHide(); this.follow='over'; this.ease=1.6 }
   /* The pin's close view: the ball and the cup both in frame, with everything on the green near its real size, so 20 feet looks like 20 feet */
+  // Behind a ball that came down short of the green, looking on at the flag
+  layFrame(y){ const p=this.turf(y), f=this.turf(this.hole).sub(p).setY(0).normalize(), eye=p.clone().addScaledVector(f,-7.5).add(new T.Vector3(-f.z*1.2,0,f.x*1.2)); eye.y=Math.max(p.y+3.4,this.up(eye.x,eye.z)+2); return {eye,look:p.addScaledVector(f,7).add(new T.Vector3(0,.6,0))} }
+  layCam(y,ease=2){ const {eye,look}=this.layFrame(y); this.follow=null; this.snug=0; this.eyeTo.copy(eye); this.lookTo.copy(look); this.ease=ease }
   frame(y,far){ const p=this.turf(y), c=this.turf(this.hole), f=c.clone().sub(this.at(0)).setY(0).normalize(), s=new T.Vector3(-f.z,0,f.x), D=clamp(p.distanceTo(c)*(far?1.5:1.7)+(far?1.7:1.15),far?2.9:2.1,18), look=p.lerp(c,.5), eye=look.clone().addScaledVector(f,-D*.8).addScaledVector(s,D*.16), mid=this.cx(-eye.z/K); if(D>4) eye.x=clamp(eye.x,mid-5,mid+5); eye.y=Math.max(eye.y+D*.6,this.up(eye.x,eye.z)+.5); look.y+=D*.1; return {eye,look} }
   pinCam(y,ease=2.2){ const {eye,look}=this.frame(y); this.follow=null; this.snug=1; this.eyeTo.copy(eye); this.lookTo.copy(look); this.ease=ease }
   holeCam(){ this.snug=0; this.ringsHide(); const p=this.at(this.hole); this.follow=null; this.eyeTo.copy(p).add(new T.Vector3(3.5,4.2,11)); this.eyeTo.y=Math.max(this.eyeTo.y,this.up(this.eyeTo.x,this.eyeTo.z)+2); this.lookTo.copy(p).add(new T.Vector3(0,1.7,0)); this.ease=2.6 }
@@ -390,29 +393,33 @@ export class Stage{
     this.drama=1; this.follow={rest:b,dir,short:carry<60};
   }
   // The pin's shot, start to finish: a tracer line draws behind the ball, it climbs fast and drops steeply, then hops and rolls to a stop at `to`
-  async flyPin(to,run,carry,{ft=99,onLand,onHop,onRing,onFt}={}){ const close=ft<10;
-    const a=this.at([0,0]), b=this.turf(run.land), up=new T.Vector3(0,1,0), dir=b.clone().sub(a).setY(0).normalize(), side=dir.clone().cross(up), cup=this.turf(this.hole), R=.17; a.y+=R;
-    const aim=cup.clone().sub(a).setY(0).normalize(), len=Math.hypot(b.x-a.x,b.z-a.z), bend=clamp((aim.x*side.x+aim.z*side.z)*len*.9,-7,7), apex=Math.min(17,2+carry*K*.15), P=new T.Vector3();
-    this.follow=null; this.rest=null; this.trailPts=[]; this.traceStart(a); this.ringSet(ft); this.punch(.07);
+  // from is where it's hit from and aim is what it was aimed at. lay is a long shot that isn't going for the flag: no rings, and the camera stays back
+  async flyPin(to,run,carry,{ft=99,from=[0,0],aim:mark,lay=false,onLand,onHop,onRing,onFt}={}){ const close=!lay&&ft<10;
+    const a=this.at(from), b=this.turf(run.land), up=new T.Vector3(0,1,0), dir=b.clone().sub(a).setY(0).normalize(), side=dir.clone().cross(up), cup=this.turf(this.hole), R=.17; a.y+=R;
+    const aim=(lay&&mark?this.turf(mark):cup).clone().sub(a).setY(0).normalize(), len=Math.hypot(b.x-a.x,b.z-a.z), bend=clamp((aim.x*side.x+aim.z*side.z)*len*.9,-7,7), apex=Math.min(17,2+carry*K*.15), P=new T.Vector3();
+    this.follow=null; this.rest=null; this.trailPts=[]; this.traceStart(a); lay?this.ringsHide():this.ringSet(ft); this.punch(.07);
     const away=v=>Math.hypot(v.x-cup.x,v.z-cup.z)/K*3, lift=()=>R*this.ball.scale.x;
     // The camera ends up framing the cup and the farther of where it lands and where it stops, whichever is wider
-    const wide=b.distanceTo(cup)>this.at(to).distanceTo(cup)?run.land:to, {eye:endEye,look:endLook}=this.frame(wide,true);
+    const wide=b.distanceTo(cup)>this.at(to).distanceTo(cup)?run.land:to, {eye:endEye,look:endLook}=lay?this.layFrame(to):this.frame(wide,true);
     const open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6); teeEye.y=a.y+3.6;
     // Quick off the club and slower at the end, starting toward the flag and bending to where it comes down
     await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5))+lift()*smooth(.8,1,t); this.ball.position.copy(P); this.traceTo(P); onFt?.(away(P),false);
-      this.snug=smooth(.4,.85,t); this.ringFade=smooth(.5,.8,t); if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
+      if(!lay){ this.snug=smooth(.4,.85,t); this.ringFade=smooth(.5,.8,t) } if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
       if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1.06,t); this.eyeTo.copy(P).addScaledVector(dir,-10); open(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25).lerp(endLook,g*.85); this.ease=4.6+1.2*g } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
     this.drama=1; onLand?.(); this.thump(b,'#ffffff',close?.5:.4); this.shake=close?.16:.1; this.tween(260,t=>this.halo=.8*(1-t)); await this.tween(70);   // the ball sticks for a blink, so the landing has some weight
-    const end=this.turf(to), left=()=>Math.hypot(this.ballAt[0]-this.H.pin,this.ballAt[1]-this.H.ps)*3; this.ballAt=run.land; if(!run.plug) this.pinCam(to,close?1.5:1.8);
-    const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.turf(this.ballAt); p.y+=lift()+h; this.ball.position.copy(p); this.traceTo(p); const d=left(); onFt?.(d,true); this.ringHit(d,onRing) };
-    this.ringHit(left(),onRing);
+    const end=this.turf(to), left=()=>Math.hypot(this.ballAt[0]-this.H.pin,this.ballAt[1]-this.H.ps)*3; this.ballAt=run.land; if(!run.plug) lay?this.layCam(to,1.8):this.pinCam(to,close?1.5:1.8);
+    const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.turf(this.ballAt); p.y+=lift()+h; this.ball.position.copy(p); this.traceTo(p); const d=left(); onFt?.(d,true); if(!lay) this.ringHit(d,onRing) };
+    if(!lay) this.ringHit(left(),onRing);
     if(!run.plug){ const d=end.distanceTo(b);
       if(run.back){ // one hop on the spot, a beat, then the spin takes it back
         await this.tween(330,t=>at(-.18*t,.36*4*t*(1-t))); onHop?.(.6); await this.tween(170,t=>at(-.18-.05*t,.07*4*t*(1-t))); onHop?.(.25); await this.tween((close?1250:950),t=>at(mix(-.23,1,t<.35?t*t*1.1:mix(.13475,1,1-(1-(t-.35)/.65)**2.2)))) }
       else { let u=0, v=0; for(const [h,ms,k] of [[.42,400,.42],[.15,240,.2],[.045,130,.09]]){ const u0=u; await this.tween(ms,t=>at(u0+k*t,h*4*t*(1-t))); u+=k; v=k/ms; onHop?.(h*1.4) }
         const u0=u, rest=1-u, n=close?2.7:2; await this.tween(clamp(n*rest/v,420,close?2300:1500),t=>at(u0+rest*(1-(1-t)**n))) } }
-    this.restBall(to); this.ball.position.y+=lift(); onFt?.(ft,true); while(this.ringHit(ft,onRing,true)) await this.tween(120); this.traceFade();
+    this.restBall(to); this.ball.position.y+=lift(); onFt?.(lay?left():ft,true); while(!lay&&this.ringHit(ft,onRing,true)) await this.tween(120); this.traceFade();
   }
+  // A putt, close up like the end of a pin shot. Rings it starts inside don't light again
+  async puttPin(from,to,{ft=99,onRing,onFt}={}){ this.rest=null; this.trailPts=[]; if(this.trace) this.trace.visible=false; this.ringSet(ft); this.ringFade=1; const far=y=>Math.hypot(y[0]-this.H.pin,y[1]-this.H.ps)*3, d0=far(from); for(const m of this.rings) if(d0<=m.userData.f) m.userData.can=false; this.pinCam(from,3);
+    await this.tween(clamp(700+d0*42,900,2300),t=>{ const e=1-(1-t)**2.3; this.ballAt=[mix(from[0],to[0],e),mix(from[1],to[1],e)]; const p=this.turf(this.ballAt); p.y+=.17*this.ball.scale.x; this.ball.position.copy(p); const d=far(this.ballAt); onFt?.(d,true); this.ringHit(d,onRing) }); this.restBall(to); this.ball.position.y+=.17*this.ball.scale.x; onFt?.(ft,true); this.pinCam(to) }
   /* The target rings: thin circles 30, 15 and 6 feet from the cup. They show while the ball is up and light one by one as it gets inside them. Only the ones it finishes inside can light */
   ringSet(ft){ const N=72, H=this.H; this.rings??=[0,1,2].map(()=>{ const g=new T.BufferGeometry(), ix=[]; g.setAttribute('position',new T.BufferAttribute(new Float32Array((N+1)*6),3)); for(let i=0;i<N;i++){ const k=i*2; ix.push(k,k+1,k+2,k+1,k+3,k+2) } g.setIndex(ix); const m=new T.Mesh(g,new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,fog:false,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-16})); m.frustumCulled=false; m.renderOrder=4; this.s.add(m); return m });
     this.tags??=RINGS.map(f=>{ const c=document.createElement('canvas'), x=c.getContext('2d'); c.width=128; c.height=48; x.font='700 32px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'; x.textAlign='center'; x.textBaseline='middle'; x.shadowColor='#0b2a12'; x.shadowBlur=7; x.fillStyle='#ffffff'; for(let i=0;i<2;i++) x.fillText(f+' ft',64,25); const t=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,opacity:0,depthWrite:false,depthTest:false,fog:false,toneMapped:false})); t.renderOrder=7; this.s.add(t); return t });

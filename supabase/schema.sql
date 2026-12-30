@@ -325,3 +325,34 @@ begin
 end $$;
 revoke execute on function public.league_tidy(text, integer), public.league_view(text, text, date), public.league_peek(text, text, date), public.league_mine(text, date), public.league_join(text, text, text, date), public.league_make(text, text, text, date), public.league_leave(text, text, text) from public, anon, authenticated;
 grant execute on function public.league_peek(text, text, date), public.league_mine(text, date), public.league_join(text, text, text, date), public.league_make(text, text, text, date), public.league_leave(text, text, text) to anon, authenticated;
+
+-- The daily (2026-12-30): a par 3, a par 4 and a par 5, up to 100 each. One round per browser per day, no account needed.
+-- Nobody can write here. The score function plays the taps back, works out the score and adds the row.
+create table if not exists public.trio_rounds (
+  day   date not null,
+  sid   text not null check (char_length(sid) between 8 and 40),
+  name  text check (name is null or char_length(name) <= 16),
+  score numeric(5,2) not null check (score between 0 and 300),
+  fts   real[] not null check (cardinality(fts) = 3),     -- feet from the cup on each hole. 999 is lost
+  moves jsonb not null check (octet_length(moves::text) < 1000),
+  at    timestamptz not null default now(),
+  primary key (day, sid)
+);
+create index if not exists trio_rounds_board on public.trio_rounds (day, score desc);
+alter table public.trio_rounds enable row level security;
+revoke all on public.trio_rounds from anon, authenticated;
+grant all on public.trio_rounds to service_role;
+-- The day's board, or the week's (Monday to Sunday, UTC, every daily added up): the top 10, how many played, how many you beat and your own row. It never returns a sid
+create or replace function public.trio_board(p_day date, p_sid text, p_week boolean default false) returns json
+language sql stable security definer set search_path = '' as $$
+  with w as (select case when p_week then date_trunc('week', p_day::timestamp)::date else p_day end as a),
+  t as (select r.sid, sum(r.score) as score, count(*) as days, min(r.at) as at, (array_agg(r.name order by r.day desc))[1] as name
+        from public.trio_rounds r, w where r.day >= w.a and r.day <= case when p_week then w.a + 6 else w.a end group by r.sid),
+  p as (select t.*, rank() over (order by t.score desc) as place, coalesce(t.sid = p_sid, false) as mine from t),
+  me as (select * from p where mine)
+  select json_build_object('n', (select count(*) from p), 'beat', (select count(*) from p, me where p.score < me.score),
+    'me', (select json_build_object('place', place, 'name', name, 'score', score, 'days', days) from me),
+    'top', (select coalesce(json_agg(json_build_object('place', q.place, 'name', q.name, 'score', q.score, 'days', q.days, 'me', q.mine) order by q.place, q.at), '[]'::json) from (select * from p order by place, at limit 10) q))
+$$;
+revoke execute on function public.trio_board(date, text, boolean) from public;
+grant execute on function public.trio_board(date, text, boolean) to anon, authenticated, service_role;
