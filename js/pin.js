@@ -34,3 +34,9 @@ export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
 // Bring friends: this browser came in on someone's link, and how many came in on yours
 export const credit=ref=>rpc('credit_friend',{p_ref:ref,p_friend:sid()}), friends=ref=>rpc('friend_count',{p_ref:ref});
+// Your streak on a given day, from the days you played. n is days played in a row, left is mulligans left, saved says one is covering the days since your last swing
+export function streakOf(days,now){ const num=d=>Math.round(Date.parse(d)/DAY), t=num(now); let n=0, left=1, prev=null;
+  for(const d of [...new Set(days)].map(num).filter(d=>d<=t).sort((a,b)=>a-b)){ const gap=prev===null?0:d-prev-1; if(gap>left) n=0; else left-=gap; n++; if(n%7===0) left=Math.min(2,left+1); prev=d }
+  const gap=prev===null?0:Math.max(0,t-prev-1); return gap>left?{n:0,left,saved:false}:{n,left:left-gap,saved:gap>0&&n>0} }
+// How a finished day went for you. ft is your distance, or null if you didn't play. Nothing to say if nobody hit dry land
+export function lastSay(st,ft){ const b=st.balls?.[0], dry=b&&b.ft<999; if(ft!=null&&ft<999&&(!b||ft<=b.ft)) return st.n>1?{won:true}:null; if(!dry) return null; return ft==null?{}:{place:st.n-st.beat} }

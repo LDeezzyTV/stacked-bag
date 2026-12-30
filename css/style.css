@@ -284,3 +284,4 @@ body.pinui .pinlead{font-size:14px;color:var(--fdim);margin:-2px 0 6px;min-heigh
 .pinboard{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:3px}.pinboard li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:8px;background:#ffffff0d;border-radius:10px;padding:6px 12px;font-size:15px}
 .pinboard li span{color:var(--fdim,#ffffffa8);font-weight:700;font-variant-numeric:tabular-nums}.pinboard li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}.pinboard li em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums}
 .pinboard li:first-child em{color:var(--facc,#ffd46b)}.pinboard li.me{background:#ffd46b26;box-shadow:inset 0 0 0 1px #ffd46b66}.pinboard li.me b,.pinboard li.me span{color:var(--facc,#ffd46b)}
+.pinlead:empty{display:none}

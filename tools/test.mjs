@@ -54,3 +54,12 @@ assert.equal(C.doorOf('?from=Reddit'), 'reddit'); assert.equal(C.doorOf('?from=h
 assert.equal(C.doorOf('', 'https://old.reddit.com/r/WebGames/'), 'reddit'); assert.equal(C.doorOf('', 'https://t.co/abc'), 'x');
 assert.equal(C.doorOf('', 'https://notreddit.com/'), 'site'); assert.equal(C.doorOf('', ''), 'site'); assert.equal(C.doorOf(), 'site');
 console.log('visitor tags ok');
+
+// Pin streaks: one missed day is covered by a mulligan, two in a row aren't until you've earned another
+const P = await import('../js/pin.js'), D1 = Date.parse('2026-12-01'), on = (...n) => n.map(i => new Date(D1 + i * 864e5).toISOString().slice(0, 10)), run = (d, t) => P.streakOf(on(...d), on(t)[0]);
+assert.deepEqual(run([], 5), { n: 0, left: 1, saved: false }); assert.deepEqual(run([0, 1, 2], 2), { n: 3, left: 1, saved: false }); assert.deepEqual(run([0, 1, 2], 3), { n: 3, left: 1, saved: false });
+assert.deepEqual(run([0, 1, 2], 4), { n: 3, left: 0, saved: true }); assert.equal(run([0, 1, 2], 5).n, 0); assert.deepEqual(run([0, 1, 3], 3), { n: 3, left: 0, saved: false }); assert.equal(run([0, 1, 3, 5], 5).n, 1);
+assert.deepEqual(run([0, 1, 2, 3, 4, 5, 6], 6), { n: 7, left: 2, saved: false }); assert.deepEqual(run([0, 1, 2, 3, 4, 5, 6], 9), { n: 7, left: 0, saved: true });
+const ball = ft => ({ ft }); assert.deepEqual(P.lastSay({ n: 3, beat: 2, balls: [ball(9), ball(20)] }, 4), { won: true }); assert.deepEqual(P.lastSay({ n: 3, beat: 0, balls: [ball(9), ball(20)] }, 30), { place: 3 });
+assert.deepEqual(P.lastSay({ n: 2, balls: [ball(9), ball(20)] }, null), {}); assert.equal(P.lastSay({ n: 1, balls: [ball(999)] }, null), null); assert.equal(P.lastSay({ n: 1, beat: 0, balls: [] }, 4), null);
+console.log('pin streaks and yesterday ok');
