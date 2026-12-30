@@ -38,10 +38,20 @@ export function runOut(H,r){
 }
 // This browser's id. Random, and it only says "the same browser as yesterday"
 const sid=()=>{ let s=localStorage.getItem('stackedbag.sid'); if(!s){ s=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''); localStorage.setItem('stackedbag.sid',s) } return s };
-const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify(body)}); if(!r.ok){ const t=await r.text().catch(()=>''); throw new Error(/wrong day/.test(t)?'That pin has closed':'Could not reach the scores') } return r.json() };
+const NOPE={'wrong day':'That pin has closed','no such league':'No league has that code. Check it and try again.','name taken':'Somebody in the league has that name. Try another.','bad name':'Your name needs at least 2 letters or numbers.','bad league name':'The league name needs at least 2 letters or numbers.','league full':'That league is full. 50 players is the most.','too many leagues':'You can be in 10 leagues at once. Leave one first.'};
+const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify(body)}); if(!r.ok){ const t=await r.text().catch(()=>''), why=Object.keys(NOPE).find(k=>t.includes(k)); throw Object.assign(new Error(why?NOPE[why]:'Could not reach the scores'),{why}) } return r.status===204?null:r.json() };
 export const online=()=>live();
 export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,p_dy:r.at[0],p_ds:r.at[1],p_name:name||null});
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
+// Leagues: a private board of friends. p_sid says which player this browser is
+export const leagues=day=>rpc('league_mine',{p_sid:sid(),p_day:day}), leaguePeek=(code,day)=>rpc('league_peek',{p_code:code,p_sid:sid(),p_day:day});
+export const leagueMake=(name,me,day)=>rpc('league_make',{p_sid:sid(),p_name:name,p_me:me,p_day:day}), leagueJoin=(code,me,day)=>rpc('league_join',{p_code:code,p_sid:sid(),p_me:me,p_day:day}), leagueLeave=(code,who)=>rpc('league_leave',{p_code:code,p_sid:sid(),p_who:who||null});
+export const leagueCode=t=>{ const c=String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''); return /^[A-HJKMNP-Z2-9]{6}$/.test(c)?c:'' };
+// Pins left this week, today's included. The week runs Monday to Sunday (UTC), like the database's
+export const pinsLeft=day=>7-(new Date(Date.parse(day)).getUTCDay()+6)%7;
+// Where you stand, in a few words
+export function leagueLine(L,nth){ const a=L.rows||[], i=a.findIndex(r=>r.me), me=a[i], top=a[0]; if(a.length<2) return 'Just you so far. Send the link to your chat.'; if(!top.days) return 'New week. Nobody has swung yet.';
+  if(i>0&&me.pts<top.pts) return `You're ${nth(a.findIndex(r=>r.pts===me.pts)+1)} of ${a.length}, ${(top.pts-me.pts).toFixed(2)} behind ${top.name}.`; const next=a.find(r=>!r.me); return next.pts===me.pts?`You're tied with ${next.name} for the lead.`:`You lead ${next.name} by ${(me.pts-next.pts).toFixed(2)}.` }
 // Bring friends: this browser came in on someone's link, and how many came in on yours
 export const credit=ref=>rpc('credit_friend',{p_ref:ref,p_friend:sid()}), friends=ref=>rpc('friend_count',{p_ref:ref});
 // Your streak on a given day, from the days you played. n is days played in a row, left is mulligans left, saved says one is covering the days since your last swing

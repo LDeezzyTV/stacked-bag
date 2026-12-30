@@ -141,9 +141,6 @@ const REF='stackedbag.ref', FRIENDS=3, myRef=()=>{ let r=localStorage.getItem(RE
 function creditFriend(){ if(!D.from||D.credited||!live()||!(D.played||D.bestHoles||Object.keys(D.pins||{}).length)) return; D.credited=true; Pin.credit(D.from).catch(()=>{ D.credited=false }) }
 let friendsAt=0;
 function checkFriends(){ if(D.gold||!live()||Date.now()-friendsAt<6e4) return; friendsAt=Date.now(); Pin.friends(myRef()).then(n=>{ n=+n||0; const was=D.friends; D.friends=n; if(n>=FRIENDS){ D.gold=1; stage.setBall?.('gold'); sfx.win(); toast('Gold ball unlocked!',`${n} friends played on your links. Your ball is gold now.`,'t5',4000) } if(n!==was||D.gold){ keep(); if(!S) render() } }).catch(()=>{}) }
-const inviteBar=()=>D.gold?'':`<div class="invitebar"><span>Bring ${FRIENDS} friends, get the <b>Gold ball</b><small>${D.friends||0} of ${FRIENDS} so far. Any challenge link you send counts.</small></span><button class="go small" data-do="invitefriends">Invite</button></div>`;
-async function inviteFriends(){ const t=`Golf, but you play it with cards ⛳ One swing a day, same hole for everyone. Bet you can't beat me:\n${Net.address()}?${refq()}`;
-  try{ if(touch&&navigator.share){ await navigator.share({text:t}); return } await navigator.clipboard.writeText(t); toast('Link copied','Paste it in your group chat.') }catch(e){ if(e?.name!=='AbortError') toast('Copy this link',`${Net.address()}?${refq()}`,'',4000) } }
 // Keep the streak alive: how long is left, and a calendar alarm so you don't forget
 function streakBar(done){ const n=streak(); if(!n) return ''; return done||D.lastDone===today()?`<div class="streakbar safe"><b>🔥 ${n}</b><span>day streak. Safe until tomorrow.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>`:`<div class="streakbar"><b>🔥 ${n}</b><span>day streak ends in <em>${untilNext()}</em>. Play today's daily to keep it.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>` }
 const pad=n=>String(n).padStart(2,'0');
@@ -155,14 +152,14 @@ function remindAt(h){
   D.remind=h; keep(); shut(); sfx.ok(); toast('Reminder ready','Open the file and tap Add to put it in your calendar.','',3200); render();
 }
 function home(){
-  checkFriends();
+  checkFriends(); lgLoad();
   heading('Stacked Bag','Golf, but you play it with cards');
   const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
   menuScene();
   put('home',`${streakBar(done)}<div class="stack">${pinButton()}<button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:rival(P.n)?`<b class="beat">${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.</b>`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
     ${PARTY&&live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
-    ${inviteBar()}${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
+    ${leagueBar()}${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
     <div class="row four"><button class="alt" data-do="yesterday">Yesterday</button><button class="alt" data-do="board">Scores</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
   houseLater(k).then(v=>{ if($('house')) $('house').textContent=num(v) });
 }
@@ -451,6 +448,7 @@ function hud(){ const el=$('hud'); if(!el) return; const on=S&&S.phase==='play'&
 
 /* ---------- Closest to the pin: one swing a day ---------- */
 let pinStats=null;
+let lgs=(()=>{ try{ return JSON.parse(localStorage.getItem('stackedbag.leagues'))||[] }catch(e){ return [] } })(), lgAt=0, lgTab=0;   // the leagues this browser is in
 const pinRec=k=>D.pins?.[k];
 function pinStart(){ const k=today(); pinStats=null; S={v:4,rv:R.VERSION,mode:'pin',phase:'pin',key:k,plain:true,crew:[],bag:[],hole:Pin.holeOf(k)}; render() }
 function pinButton(){ const k=today(), n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n);
@@ -506,7 +504,7 @@ async function pinLoad(){
   try{ pinStats=m.sent?await Pin.stats(k):await Pin.send(k,m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if($('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)}. <button class="text" data-do="pin">${/closed/.test(e.message)?"Play today's pin":'Try again'}</button></p>`; return }
   if(S!==G||!$('pinstats')) return; const st=pinStats, others=st.n-1, pct=others>0?st.beat/others*100:100;
   stage.setRivals?.(st.balls.map((b,i)=>({id:'pin'+i,at:[b.dy,b.ds],color:'#f2f5f0'}))); if(flatNow) Flat.setRivals(st.balls);
-  $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p>${pinBoard(st,m)}`; fit();
+  $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p><div id="pinboards"></div>`; lgBoards(); if(lgs.length) lgLoad(true).then(()=>{ if(S===G) lgBoards() });
 }
 // 20 bars of 5 points each, like the daily trivia charts. Yours is lit up
 /* ---------- The flat pin (preview) ---------- */
@@ -557,6 +555,40 @@ function pinTryCard(){
   put('pin2d',`<div class="fres"><p class="fbig">${r.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(r)} · practice</p></div><p class="dim mid">Practice swings don't count. Your real one is the first swing of the day.</p><div class="row even"><button class="go" data-do="pinpractice">Again</button><button class="alt" data-do="pinmine">My real score</button></div>`);
   if(!fresh) Flat.place(r.at,wet); Flat.zoom(r.at,{ms:fresh&&!calm?700:0,label:pinLabel(r)});
 }
+/* ---------- Group chat leagues: a private board for the pin. Everyone's scores add up Monday to Sunday ---------- */
+const LG='stackedbag.leagues', LGW='stackedbag.lgweek', stash=(k,v)=>{ try{ if(v===undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k,JSON.stringify(v)) }catch(e){ return null } };
+// Kept on this browser so the menu draws at once, then refreshed from the server. The pin's own today() can roll over while the tab sleeps
+function lgSave(a){ lgs=a; stash(LG,a) }
+async function lgLoad(force){ if(!live()||!lgs.length||(!force&&Date.now()-lgAt<3e4)) return; lgAt=Date.now(); try{ const a=await Pin.leagues(today()), was=JSON.stringify(lgs); lgSave(a||[]); lgWeek(); if(!S&&JSON.stringify(lgs)!==was&&$('sheet').hidden) render() }catch(e){} }
+// The first time you look in a new week, hear who won the last one. If something else is on screen it waits for the next look
+function lgWeek(){ const seen=stash(LGW)||{}, won=lgs.find(L=>seen[L.code]&&seen[L.code]!==L.week&&L.last); stash(LGW,Object.fromEntries(lgs.map(L=>[L.code,L===won?seen[L.code]:L.week]))); if(won) setTimeout(()=>lgWon(won),900) }
+function lgWon(L){ if(!$('sheet').hidden||S&&!(S.mode==='pin'&&pinRec(S.key))||busy) return; stash(LGW,{...stash(LGW),[L.code]:L.week}); const me=L.last.me, i=lgs.findIndex(x=>x.code===L.code);
+  sheet(`<div class="lgwon"><p class="dim">${esc(L.name)}</p><h2>${me?'You won the week!':`${esc(L.last.name)} won the week`}</h2><p class="fbig">${(+L.last.pts).toFixed(2)}<small> points</small></p><p class="dim">Everyone starts from zero again. ${me?'Now defend it.':'Your turn.'}</p>${pinRec(today())?`<button class="go" data-do="league" data-i="${i}">See the new week</button>`:'<button class="go" data-do="pin">Take today\'s swing</button>'}<button class="text" data-do="shut">Not now</button></div>`); if(me){ sfx.win(); confetti($('sheet').firstChild,26) } }
+const leagueBar=()=>!live()?'':`<div class="invitebar lgbar"><span>${lgs.length?`<b>${esc(lgs[0].name)}</b><small>${esc(Pin.leagueLine(lgs[0],nth))}${lgs.length>1?` And ${many(lgs.length-1,'more league')}.`:''}</small>`:`<b>Group chat league</b><small>Your own pin board, with a winner every week.${D.gold?'':` Bring ${FRIENDS} new friends for the Gold ball.`}</small>`}</span><button class="go small" data-do="league">${lgs.length?'Open':'Start'}</button></div>`;
+const lgFt=r=>r.today==null?'&ndash;':r.today>=999?'Missed':Pin.feet(r.today);
+function lgTable(L,max=99,edit,link){ const a=L.rows||[], i=a.findIndex(r=>r.me), top=i<max?a.slice(0,max):[...a.slice(0,max-1),a[i]];
+  return `<div class="lghead">${link||'<span></span>'}<span>Today</span><span>Week</span></div><ol class="pinboard lg">${top.map(r=>`<li class="${r.me?'me':''}"><span>${a.findIndex(x=>x.pts===r.pts)+1}</span><b>${r.me?'You':esc(r.name)}${r.wins?`<small>${many(r.wins,'win')}</small>`:''}</b>${edit&&!r.me?`<button class="text" data-do="lgkick" data-c="${L.code}" data-n="${esc(r.name)}">Remove</button>`:`<i>${lgFt(r)}</i><em>${(+r.pts).toFixed(2)}</em>`}</li>`).join('')}</ol>` }
+// On the result card: your leagues first, then everyone
+function lgBoards(){ const el=$('pinboards'), m=S?.mode==='pin'&&pinRec(S.key); if(!el||!m||!pinStats) return; const n=Math.min(lgs.length,2); if(lgTab>=n) lgTab=0; const mine=n&&lgTab>=0, rows=innerHeight<720?3:5;
+  el.innerHTML=(n?`<div class="tabs lgtabs" role="tablist">${lgs.slice(0,n).map((L,i)=>`<button role="tab" aria-selected="${lgTab===i}" data-do="lgtab" data-i="${i}">${esc(L.name)}</button>`).join('')}<button role="tab" aria-selected="${lgTab<0}" data-do="lgtab" data-i="-1">Everyone</button></div>`:'')+(mine?`${lgTable(lgs[lgTab],rows,0,`<button class="text" data-do="league" data-i="${lgTab}">Open the league</button>`)}`:pinBoard(pinStats,m,n?rows:5)+(n?'':'<button class="text" data-do="league">Start a league with your group chat</button>')); fit() }
+function leagueSheet(i=0,edit){ i=Math.max(0,Math.min(+i||0,lgs.length-1)); const L=lgs[i]; if(!L) return leagueNew(); const left=Pin.pinsLeft(today());
+  sheet(`<h2>${esc(L.name)}</h2>${lgs.length>1?`<div class="tabs lgtabs" role="tablist">${lgs.map((x,j)=>`<button role="tab" aria-selected="${j===i}" data-do="league" data-i="${j}">${esc(x.name)}</button>`).join('')}</div>`:''}<p class="dim">Every pin score this week adds up. Most points after Sunday's pin wins. ${left===1?"<b>Today is the last pin.</b>":`${left} pins left, counting today.`}</p>${L.last?`<p>Last week: <b class="beat">${L.last.me?'You':esc(L.last.name)}</b> won with ${(+L.last.pts).toFixed(2)}.</p>`:''}
+    ${lgTable(L,99,edit)}<button class="go" data-do="lginvite" data-i="${i}" style="width:100%;margin-top:12px">Invite friends</button><p class="dim mid lgcode">Or they can enter the code <b>${L.code}</b>.${D.gold?'':` New friends who play count toward your Gold ball, ${D.friends||0} of ${FRIENDS} so far.`}</p>
+    <div class="row even"><button class="alt" data-do="lgnew">New league</button><button class="alt" data-do="shut">Done</button></div><div class="row even">${L.own&&L.n>1?`<button class="text" data-do="${edit?'league':'lgedit'}" data-i="${i}">${edit?'Done removing':'Remove a player'}</button>`:''}<button class="text" data-do="lgleave" data-i="${i}">Leave league</button></div>`) }
+const lgName=()=>`<label>Your name<input id="lgme" autocomplete="nickname" minlength="2" maxlength="16" required value="${esc(Net.me?.name||D.nick||'')}"></label>`;
+function leagueNew(){ sheet(`<h2>Start a league</h2><p class="dim">A private board for your group chat. Everyone takes one swing a day at the pin, and the most points by Sunday wins the week. No account needed.</p><form class="form" data-form="league"><label>League name<input id="lgname" autocomplete="off" minlength="2" maxlength="24" placeholder="Sunday Scramble" required></label>${lgName()}<p class="err" role="alert"></p><button class="go" data-act="make">Start it</button><label>Got a code?<span class="codes"><input id="lgcode" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="BCDFGH" aria-label="League code"><button class="alt" data-act="code" formnovalidate>Join</button></span></label></form><button class="text" data-do="shut">Not now</button>`) }
+function leagueAsk(L){ sheet(`<h2>Join ${esc(L.name)}</h2><p class="dim">${L.n===1?'1 friend is':`${L.n} friends are`} in. Everyone takes one swing a day at the same pin, and the most points by Sunday wins the week.</p><form class="form" data-form="lgjoin" data-code="${L.code}">${lgName()}<p class="err" role="alert"></p><button class="go">Join</button></form><button class="text" data-do="shut">Not now</button>`) }
+async function leagueLink(code){ try{ const L=await Pin.leaguePeek(code,today()); if(!L) return toast('That league has closed','Ask your friend for a new link.','',3200); if(!L.in) return leagueAsk(L); lgPut(L); leagueSheet(lgs.findIndex(x=>x.code===L.code)) }catch(e){ toast("Can't open the league",'Check your connection and tap the link again.','',3200) } }
+function lgPut(L){ lgSave(lgs.some(x=>x.code===L.code)?lgs.map(x=>x.code===L.code?L:x):[...lgs,L]); lgWeek() }
+async function leagueForm(f,by){ const err=f.querySelector('.err'), v=id=>f.querySelector('#'+id)?.value.trim()||'', me=v('lgme'), typed=by?.dataset.act==='code', code=f.dataset.code||(typed?Pin.leagueCode(v('lgcode')):''), b=by||f.querySelector('.go'), label=b.textContent; err.textContent='';
+  if(typed&&!code){ err.textContent='Codes are 6 letters and numbers.'; return } if(me.length<2){ err.textContent='Add your name first.'; $('lgme').focus(); return } b.disabled=true; b.textContent='One second…';
+  try{ const L=code?await Pin.leagueJoin(code,me,today()):await Pin.leagueMake(v('lgname'),me,today()); D.nick=me; keep(); lgPut(L); sfx.ok(); const i=lgs.findIndex(x=>x.code===L.code); lgTab=Math.min(i,1); shut();
+    if(code&&!pinRec(today())){ if(S&&S.mode!=='pin') DO.home(); if(S?.mode!=='pin') pinStart(); return toast(`You're in ${L.name}`,'Take your swing. It counts for the league.','',2800) } if(S?.mode==='pin') lgBoards(); else if(!S) render(); leagueSheet(i); toast(code?`You're in ${L.name}`:'League started',code?'Your score today already counts.':'Now send the link to your chat.','',2600)
+  }catch(e){ err.textContent=e.message; b.disabled=false; b.textContent=label } }
+async function lgInvite(L){ const u=`${Net.address()}?league=${L.code}&${refq()}`, t=`${L.name} ⛳ One golf swing a day, same hole for everyone. Most points by Sunday wins. Get in:\n${u}`;
+  try{ if(touch&&navigator.share){ await navigator.share({text:t}); return } await navigator.clipboard.writeText(t); toast('Link copied','Paste it in your group chat.') }catch(e){ if(e?.name!=='AbortError') toast('Copy this link',u,'',5000) } }
+// Asks once more before it does anything you can't take back
+async function lgOut(b,L,who){ if(!b.dataset.sure){ b.dataset.sure=1; b.textContent=who?'Tap again':'Tap again to leave'; return } b.disabled=true; try{ await Pin.leagueLeave(L.code,who); if(who){ const x=await Pin.leaguePeek(L.code,today()); if(x) lgPut(x); leagueSheet(lgs.findIndex(x=>x.code===L.code),true) } else { lgSave(lgs.filter(x=>x!==L)); shut(); toast(`You left ${L.name}`) } if(S?.mode==='pin') lgBoards(); else if(!S) render() }catch(e){ b.disabled=false; toast("That didn't work",e.message) } }
 // Today's leader on the pin screen, so you know what you're aiming at
 function pinLead(k){ if(!live()) return; Pin.stats(k).then(st=>{ const el=$('pinlead'), b=st?.balls?.[0]; if(!el||S?.key!==k) return; el.innerHTML=b&&b.ft<999?`Today's leader: <b>${esc(b.name||'a guest')}</b>, ${Pin.feet(b.ft)}`:"No one's on the green yet today. Be the first."; fit() }).catch(()=>{}) }
 // How yesterday's pin finished: who won it, and where you came if you played
@@ -565,7 +597,7 @@ function pinLast(k){ if(!live()) return; const y=dayBefore(k), m=pinRec(y); Pin.
   const say=Pin.lastSay(st,m&&m.sent?m.ft:null); if(!say) return; const who=b?`<b>${esc(b.name||'A guest')}</b>`:'';
   el.innerHTML=say.won?`<b class="beat">You won yesterday's pin</b> from ${Pin.feet(m.ft)}.`:say.place?`Yesterday: <b>${nth(say.place)} of ${num(st.n)}</b>. ${who} won, ${Pin.feet(b.ft)}`:`${who} won yesterday from ${Pin.feet(b.ft)}.`; fit() }).catch(()=>{}) }
 // Today's top 5 with how far each ball finished from the cup. If you're not in it, you're added at the bottom with your place
-function pinBoard(st,m){ const all=[...(st.balls||[]),{me:1,ft:m.ft}].sort((a,b)=>a.ft-b.ft), i=all.findIndex(r=>r.me), top=i<5?all.slice(0,5):[...all.slice(0,4),all[i]], place=r=>r.me&&i>=5?Math.max(i+1,st.n-st.beat):all.indexOf(r)+1;
+function pinBoard(st,m,max=5){ const all=[...(st.balls||[]),{me:1,ft:m.ft}].sort((a,b)=>a.ft-b.ft), i=all.findIndex(r=>r.me), top=i<max?all.slice(0,max):[...all.slice(0,max-1),all[i]], place=r=>r.me&&i>=11?Math.max(i+1,st.n-st.beat):all.indexOf(r)+1;
   return `<p class="pinboardh">Today's leaderboard</p><ol class="pinboard">${top.map(r=>`<li class="${r.me?'me':''}"><span>${place(r)}</span><b>${r.me?'You':esc(r.name||'Guest')}</b><em>${r.me?pinLabel(m):r.ft>=999?'Missed':Pin.feet(r.ft)}</em></li>`).join('')}</ol>` }
 function pinChart(h,score){
   const top=Math.max(1,...h), mine=Math.min(19,Math.floor(score/5)), w=300, ht=96, bw=w/20;
@@ -837,7 +869,7 @@ function accountSheet(tab){
 function profileSheet(){ const me=Net.me; sheet(`<div class="meet">${face(me.face)}<span><h2>${esc(me.name)}</h2><span class="dim">${esc(me.email||'')}</span></span></div>${chips([['Streak',streak()],['Dailies',D.played],['Best daily',num(D.bestPoints)],['Tour best',num(D.bestTour)]])}<p class="dim" style="margin:12px 0">Your progress saves to your account as you play.</p><div class="stack"><button class="go" data-do="shut">Done</button><div class="row even"><button class="alt" data-do="editme">Edit player</button><button class="alt" data-do="logout">Log out</button></div></div><button class="text" data-do="erase">Delete my account</button>`); const b=$('sheet').querySelector('[data-do=logout]'); Net.counts(1).then(a=>{ if(a&&b.isConnected) b.closest('.stack').insertAdjacentHTML('beforeend','<button class="alt" data-do="counts">Player counts</button>') }).catch(()=>{}) }
 const showFace=()=>$('sheet').querySelector('.faces [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'});
 document.addEventListener('submit',async e=>{
-  const f=e.target.closest('[data-form]'); if(!f) return; e.preventDefault(); const kind=f.dataset.form; if(kind==='party') return knock(f,e.submitter); const err=f.querySelector('.err'), b=f.querySelector('.go'), label=b.textContent, v=id=>f.querySelector('#'+id)?.value.trim();
+  const f=e.target.closest('[data-form]'); if(!f) return; e.preventDefault(); const kind=f.dataset.form; if(kind==='party') return knock(f,e.submitter); if(kind==='league'||kind==='lgjoin') return leagueForm(f,e.submitter); const err=f.querySelector('.err'), b=f.querySelector('.go'), label=b.textContent, v=id=>f.querySelector('#'+id)?.value.trim();
   err.textContent=''; b.disabled=true; b.textContent='One second…';
   try{
     if(kind==='signup'){ if(await Net.signUp({email:v('email'),password:f.querySelector('#pass').value,name:v('pname'),face:chosen})==='confirm'){ sheet(`<h2>Check your email</h2><p style="margin:8px 0 14px">We sent a link to confirm your account. Tap it, then log in here.</p>${CLOSE}`); return } }
@@ -857,11 +889,11 @@ const DO={
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(){shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else pickHeat()}, newtour:()=>pickHeat(), heatgo:b=>startTour(+b.dataset.h||0),
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, pinready:pinReady, pinpractice(){S.practice=1;S.tried=null;S.fresh=0;render()}, pinmine(){S.practice=0;S.tried=null;S.fresh=0;render()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, league(b){leagueSheet(b.dataset.i)}, lgedit(b){leagueSheet(b.dataset.i,true)}, lgnew:leagueNew, lginvite(b){lgInvite(lgs[+b.dataset.i])}, lgleave(b){lgOut(b,lgs[+b.dataset.i])}, lgkick(b){lgOut(b,lgs.find(L=>L.code===b.dataset.c),b.dataset.n)}, lgtab(b){lgTab=+b.dataset.i;sfx.tap();lgBoards()}, pinready:pinReady, pinpractice(){S.practice=1;S.tried=null;S.fresh=0;render()}, pinmine(){S.practice=0;S.tried=null;S.fresh=0;render()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
-  bag:bagSheet, shut, invitefriends:()=>inviteFriends(), remind:()=>remindSheet(), remindat:b=>remindAt(+b.dataset.h), counts:b=>countSheet(+b.dataset.k||7),
+  bag:bagSheet, shut, remind:()=>remindSheet(), remindat:b=>remindAt(+b.dataset.h), counts:b=>countSheet(+b.dataset.k||7),
   quit(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to give up';return}shut();act({t:'quit'});go()},
   met(){S.met=true;go()},
 
@@ -919,11 +951,12 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
 // Everyone starts on the menu. A pin challenge goes straight to the hole, a party link to the party
-let pinLink=false;
+let pinLink=false, lgAsk='';
+(()=>{ const q=new URLSearchParams(location.search); if(!q.has('league')) return; lgAsk=Pin.leagueCode(q.get('league')); if(!pinRec(today())) pinLink=true; q.delete('league'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
 (()=>{ const q=new URLSearchParams(location.search), r=q.get('r'); if(!q.has('r')) return; const fresh=!D.played&&!D.history.length&&!Object.keys(D.pins||{}).length&&!D.tour&&!D.daily&&!D.bestHoles;
   if(/^[a-z0-9]{8}$/.test(r||'')&&r!==localStorage.getItem(REF)&&fresh&&!D.from){ D.from=r; keep() } q.delete('r'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
 (()=>{ const q=new URLSearchParams(location.search), v=q.get('vs'); if(!v) return; const [n,p,w]=v.split('.'), pin=n[0]==='p', k=+n.slice(pin); if(k>0&&+p>=0){ D.vs={n:pin?'p'+k:k,p:pin?+p/100:+p,name:tag(decodeURIComponent(w||''))||'Your friend'}; pinLink=pin; keep(); setTimeout(()=>toast(`${D.vs.name} challenged you`,pin?`${D.vs.p.toFixed(2)} on Pin #${k}. Beat it.`:`${num(+p)} points on Daily #${n}. Beat it.`,'',3200),1200) } q.delete('vs'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
-const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&pinLink) return pinStart(); render() };   // everyone else picks from the menu
+const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&pinLink) pinStart(); else render(); if(lgAsk){ leagueLink(lgAsk); lgAsk='' } };   // everyone else picks from the menu
 hot?.ready?hot.ready(boot):boot(hot?.data);
 if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext,rollDice,yesterdaySheet,Count,countSheet};
 if(!flatNow) want3D();
