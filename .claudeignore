@@ -5,6 +5,5 @@ dist/
 vendor/
 fonts/
 img/
-# Exact copies of js/rules.js and js/trio.js, made by tools/ready.mjs
+# An exact copy of js/rules.js, made by tools/ready.mjs
 supabase/functions/score/rules.js
-supabase/functions/score/trio.js

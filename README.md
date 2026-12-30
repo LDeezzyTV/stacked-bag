@@ -18,6 +18,7 @@ No build step. Open `index.html` from any web server.
 | `js/online.js` | Accounts, saved progress and leaderboards |
 | `supabase/schema.sql` | The database: profiles, saves, scores, Tours, and who can see what |
 | `supabase/functions/score/` | Replays every finished round before it counts, and deletes accounts |
+| `supabase/functions/trio/` | Works out a daily round from its taps and saves it |
 | `vendor/` | three.js 0.185.1 and supabase-js 2.120.1 (both MIT) |
 | `fonts/` | Lilita One and Rubik (Open Font License) |
 
@@ -66,7 +67,7 @@ If nothing in your hand is within 15 yards of the right club inside 100 yards, t
 - **Named builds:** cards with `build:` in `CARDS` (Long ball, Glass cannon, Gold rush). `BUILDS` has the names. They only turn up in `tour3-` runs.
 - **Heat 1 to 8:** clearing three courses opens the next Heat. The seed ends in `-h3` for Heat 3, so the server knows. The rules are in `HEAT` and `hot(S,n)` in `js/rules.js`. Tours from before keep their old rules and replay the same.
 
-The score server needs the same rules (`rules.js` and `trio.js`). `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
+The score server needs the same rules. `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
 
 ## Dice and the wheel
 - **Dice:** give a card `odds:[good,bad]` and `brief:[good,bad]`, and have its `do(x)` call `x.roll(good,bad)`. The card face, the tip, the shot math and the roll on screen all read from those. 4 or higher is good.
@@ -108,8 +109,8 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 Three holes a day in three different worlds, the same for everyone. You get 1, 2 and 3 shots, no cards and no clock. Each hole scores like the pin, so a perfect day is 300. It replaced the five-hole card daily on December 30, 2026. That one's rules are still in `rules.js` because party rounds use them.
 - Everything is in `js/trio.js`. `CLUBS` has how far each shot goes, how wide a miss is (`spray`) and how quick the needle is (`speed`, lower is harder). `LIES` is what a bad lie does to the needle, and `BACK` is the yards you lose with a drop.
 - On a long shot you pick **Safe** or **Send it**. With real players' swings, Safe rounds land around 159 and Send it around 172, with about 3 in 10 long ones lost. Check both again if you change a number.
-- A round is saved as its taps only (`D.trios`), and `play(day, moves)` turns them back into shots. The server gets the same taps, works out the score with the same file and writes `trio_rounds`. Nobody else can write there. Somebody could still send perfect taps, but not a made-up score.
-- Changing the holes or the shot changes rounds that are half done, so ship those late at night (UTC), and deploy the score function at the same time.
+- A round is saved as its taps only (`D.trios`), and `play(day, moves)` turns them back into shots. The `trio` function gets the same taps, works out the score with the same file and writes `trio_rounds`. Nobody else can write there. Somebody could still send perfect taps, but not a made-up score.
+- Changing the holes or the shot changes rounds that are half done, so ship those late at night (UTC), and deploy the `trio` function at the same time: `npx esbuild supabase/functions/trio/index.ts --bundle --minify --format=esm --charset=utf8` makes the one small file to upload.
 - `trio_board(day, sid, week)` is the board: the top 10, how many you beat and your own row. The week adds up Monday to Sunday.
 - The swing and the ball flight are the pin's: `tapLane()` and `flyShot()` in `js/app.js`, `flyPin()` and `puttPin()` in `js/scene.js`.
 

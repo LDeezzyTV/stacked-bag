@@ -43,7 +43,7 @@ export const online=()=>live();
 export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,p_dy:r.at[0],p_ds:r.at[1],p_name:name||null});
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
 // The daily's three holes: only the taps go up. The server plays them back, works out the score and saves your first round of the day
-export async function trioSend(key,moves,name){ let r; try{ r=await fetch(SITE.api+'/functions/v1/score',{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify({kind:'trio',day:key,sid:sid(),name:name||'',moves})}) }catch(e){ throw Error('Could not reach the scores') } const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(Error(r.status===400&&j.error||'Could not reach the scores'),{code:r.status}); return j }
+export async function trioSend(key,moves,name){ let r; try{ r=await fetch(SITE.api+'/functions/v1/trio',{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify({day:key,sid:sid(),name:name||'',moves})}) }catch(e){ throw Error('Could not reach the scores') } const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(Error(r.status===400&&j.error||'Could not reach the scores'),{code:r.status}); return j }
 export const trioBoard=(key,week=false)=>rpc('trio_board',{p_day:key,p_sid:sid(),p_week:week});
 // Leagues: a private board of friends. p_sid says which player this browser is
 export const leagues=day=>rpc('league_mine',{p_sid:sid(),p_day:day}), leaguePeek=(code,day)=>rpc('league_peek',{p_code:code,p_sid:sid(),p_day:day});
