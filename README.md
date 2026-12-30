@@ -1,6 +1,6 @@
 # Stacked Bag
 
-Golf, but you play it with cards. A timed daily challenge everyone shares, and a Tour that plays like a deck-building roguelike.
+Golf in the browser. One swing a day at the pin, a three-hole daily everyone shares, and a Tour that plays like a deck-building roguelike.
 
 No build step. Open `index.html` from any web server.
 
@@ -11,12 +11,14 @@ No build step. Open `index.html` from any web server.
 | `js/figure.js` | The golfer and the caddies |
 | `js/app.js` | Screens and buttons |
 | `js/count.js` | Counts how far new players get |
-| `js/house.js` | Plays the house pro's round in the background |
+| `js/pin.js` | Closest to the pin: the hole, the shot, streaks, and every call to the pin and daily boards |
+| `js/trio.js` | The daily: its three holes, clubs, lies and scoring. Runs on the server too |
 | `js/art.js` | Card art and icons |
 | `js/sound.js` | Sounds |
 | `js/online.js` | Accounts, saved progress and leaderboards |
 | `supabase/schema.sql` | The database: profiles, saves, scores, Tours, and who can see what |
 | `supabase/functions/score/` | Replays every finished round before it counts, and deletes accounts |
+| `supabase/functions/trio/` | Works out a daily round from its taps and saves it |
 | `vendor/` | three.js 0.185.1 and supabase-js 2.120.1 (both MIT) |
 | `fonts/` | Lilita One and Rubik (Open Font License) |
 
@@ -67,10 +69,9 @@ If nothing in your hand is within 15 yards of the right club inside 100 yards, t
 
 The score server needs the same rules. `rules.js` is close to the upload limit, so shrink it first: `npx esbuild js/rules.js --minify --format=esm --charset=utf8`.
 
-## Dice, the wheel and yesterday's course
+## Dice and the wheel
 - **Dice:** give a card `odds:[good,bad]` and `brief:[good,bad]`, and have its `do(x)` call `x.roll(good,bad)`. The card face, the tip, the shot math and the roll on screen all read from those. 4 or higher is good.
 - **The wheel:** `WHEEL` in `js/rules.js`. `w` is both the chance in percent and the size of the wedge, so the picture never lies about the odds. They have to add up to 100. Spins cost game cash in the Tour and nothing anywhere else. Don't sell them for real money: app stores and some places treat that as gambling.
-- **Yesterday's course:** `clubhouse(key)` plays a few simulated rounds for the average. Practice rounds live in `D.past` on the player's device and never reach the server.
 - All of it starts with the December 19, 2026 daily and with Tours whose seed starts with `tour2-`.
 
 ## The Club Pass
@@ -102,13 +103,22 @@ One hole a day, one swing, scored 0 to 100 from how close you finish: `100 × e^
 - Shots go to `pin_shots` through `pin_shot()`, which keeps only the first shot per browser per day and returns `pin_stats()`: the count, how many you beat, a 20-bar chart and the 11 closest balls. Nobody can read the table directly.
 - `pin_score()` in the database must match `scoreOf()` in `pin.js`.
 - The shot isn't replayed on a server, so a determined cheater could post a fake distance. Delete odd rows by hand if that happens.
-- Shared scores end with `?vs=p<number>.<score × 100>.<name>`, and daily scores with `?vs=<number>.<points>.<name>`.
+- Shared scores end with `?vs=p<number>.<score × 100>.<name>`, and daily scores with `?vs=t<number>.<score × 100>.<name>`.
+
+## The daily: par 3, 4, 5
+Three holes a day in three different worlds, the same for everyone. You get 1, 2 and 3 shots, no cards and no clock. Each hole scores like the pin, so a perfect day is 300. It replaced the five-hole card daily on December 30, 2026. That one's rules are still in `rules.js` because party rounds use them.
+- Everything is in `js/trio.js`. `CLUBS` has how far each shot goes, how wide a miss is (`spray`) and how quick the needle is (`speed`, lower is harder). `LIES` is what a bad lie does to the needle, and `BACK` is the yards you lose with a drop.
+- On a long shot you pick **Safe** or **Send it**. With real players' swings, Safe rounds land around 159 and Send it around 172, with about 3 in 10 long ones lost. Check both again if you change a number.
+- A round is saved as its taps only (`D.trios`), and `play(day, moves)` turns them back into shots. The `trio` function gets the same taps, works out the score with the same file and writes `trio_rounds`. Nobody else can write there. Somebody could still send perfect taps, but not a made-up score.
+- Changing the holes or the shot changes rounds that are half done, so ship those late at night (UTC), and deploy the `trio` function at the same time: `npx esbuild supabase/functions/trio/index.ts --bundle --minify --format=esm --charset=utf8` makes the one small file to upload.
+- `trio_board(day, sid, week)` is the board: the top 10, how many you beat and your own row. The week adds up Monday to Sunday.
+- The swing and the ball flight are the pin's: `tapLane()` and `flyShot()` in `js/app.js`, `flyPin()` and `puttPin()` in `js/scene.js`.
 
 ## Bring 3 friends
 Every link a player shares carries `r=<code>`, their own 8-letter code kept in localStorage (`stackedbag.ref`). A browser that opens a link with `r=` and has never played remembers it, and once it plays anything (a pin shot, a daily or a Tour) it is counted once through `credit_friend()`. `friend_count()` returns how many friends a code has brought. At 3 the player's ball turns gold. It only changes how the ball looks.
 
 ## Closest to the pin look
-The pin uses a calmer version of the 3D course: `stage.tidy` (set when the mode is `pin`) leaves out the crowd and the golf cart and shrinks the flag, the aim dots are hidden, and other players' balls are soft white. `body.pinui` in `css/style.css` gives the pin its own clean screen.
+The pin uses a calmer version of the 3D course: `stage.tidy` (set in the pin and the daily) leaves out the crowd and the golf cart and shrinks the flag, the aim dots are hidden, and other players' balls are soft white. `body.pinui` in `css/style.css` gives the pin its own clean screen.
 - From Dec 26 the pin's course is picked at random from all eight each day (`landOf()` in `js/pin.js`), never twice in a row, and sand or ponds beside water or out of bounds are trimmed back from the edge (`tidy()`).
 - The result shows your pin streak, best and last 7 days (`D.pinLog`, this browser only), and tomorrow's course.
 - `js/flat.js` is a retired 2D version (Logan preferred the 3D). It no longer turns on.

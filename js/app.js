@@ -9,6 +9,7 @@ import * as Party from './party.js';
 const PARTY=false;   // live party rounds are switched off for now. Set to true to bring back the button, the help and party links
 import * as Count from './count.js';
 import * as Pin from './pin.js';
+import * as Trio from './trio.js';
 import * as Flat from './flat.js';
 const {SITE,live}=Net;
 const {CARDS,CREW,WEATHER,WORLDS,BOSSES,NODES,EVENTS,TOUR,DAILY,TIERS,TRICKS,THEMES,MISHAPS}=R;
@@ -49,19 +50,19 @@ const tapAt=(e,t0)=>{ const n=performance.now(), t=e?.timeStamp; return t>t0&&t<
 const fits=G=>G&&G.v===4&&G.rv===R.VERSION?G:null;         // a saved game from older rules can't be finished
 let S=null, busy=false, picked=null, pend=null;   // pend: a Tour pick waiting for its confirm button                       // S is the game on screen, or null on the menu
 const keep=()=>{ creditFriend(); try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
-const save=()=>{ if(S?.practice){ D.past=S; return keep() } if(S?.party){ remember(); report(); return keep() } if(S) D[S.mode]=S; keep(); cloud() };
+const save=()=>{ if(S?.party){ remember(); report(); return keep() } if(S&&!S.plain) D[S.mode]=S; keep(); cloud() };
+const flagged=()=>S?.mode==='pin'||S?.mode==='trio';   // the two closest-to-the-pin modes share the clean look
 const holesOf=()=>S?.party?S.party.holes:DAILY.holes;
-const aside=()=>!!S&&!!(S.party||S.practice);       // rounds that aren't today's daily or the Tour
+const aside=()=>!!S&&!!(S.party||S.plain);       // rounds that aren't the Tour
 /* Signed-in players also save to their account, a moment after anything changes */
 let cloudT=0, cloudLast='';
 function cloud(now){ if(!Net.me||D.owner!==Net.me.id) return; clearTimeout(cloudT); cloudT=setTimeout(async()=>{ const o=Object.fromEntries(SAVED.map(k=>[k,D[k]])), j=JSON.stringify(o); if(j===cloudLast) return; try{await Net.push(o);cloudLast=j}catch(e){console.warn('save',e.message)} },now?0:1500) }
 // After logging in: bring the account's progress together with this device's
 async function sync(){ const id=Net.me.id, theirs=await Net.pull(), other=D.owner&&D.owner!==id, mine=other?{...D,...blank()}:D; const m=Net.merge(mine,theirs,D.owner===id); for(const k of SAVED) D[k]=m[k]??D[k]; D.daily=fits(D.daily); D.tour=fits(D.tour); D.owner=id; keep(); cloud(true); await post().catch(()=>{}) }
 // Send any finished round that isn't on the board yet
-async function post(){ if(!Net.me?.name) return; let err; for(const k of ['daily','tour']){ const G=D[k]; if(!fits(G)||G.phase!=='over'||G.sent||G.helped||!G.moves||(k==='tour'&&!G.done)) continue; try{ await (k==='daily'?Net.postDaily(G):Net.postTour(G)); G.sent=true }catch(e){ if(e.code===400) G.sent='no'; err=e } } keep(); cloud(); if(err) throw err }
+async function post(){ if(!Net.me?.name) return; let err; for(const k of ['tour']){ const G=D[k]; if(!fits(G)||G.phase!=='over'||G.sent||G.helped||!G.moves||(k==='tour'&&!G.done)) continue; try{ await Net.postTour(G); G.sent=true }catch(e){ if(e.code===400) G.sent='no'; err=e } } keep(); cloud(); if(err) throw err }
 // A score sent to a group chat comes back as a challenge for that day's daily
 const rival=n=>D.vs?.n===n?D.vs:null, tag=t=>String(t||'').replace(/[^\w '-]/g,'').trim().slice(0,16);
-const streak=()=>D.lastDone===today()||D.lastDone===dayBefore(today())?D.streak:0;
 sound.on=D.sound;
 
 /* ---------- The 3D stage. Until it has loaded, or if the device can't do 3D, a stand-in takes every call ---------- */
@@ -70,7 +71,7 @@ let stage=blankStage(); const level=()=>D.level==='auto'?D.auto:+D.level, canvas
 async function load3D(){
   try{
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
-    const st=new Stage(canvas,{calm,level:level()}); st.tidy=S?.mode==='pin'; if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
+    const st=new Stage(canvas,{calm,level:level()}); st.tidy=flagged(); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
     const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
     stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05);
     // A computer starts on High. Time a few real frames once, and drop to Medium if its graphics card can't keep up
@@ -81,7 +82,7 @@ async function load3D(){
 const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Math.floor(FACES.indexOf(id)/8)}"></i></span>`;
 let last=0, span=0, count=0, calmFor=1.5, before=0, stuck=false, needling=false; const LAZY=new Set(['map','shop','draft','loot','rest','event','over']);
 function loop(now){
-  requestAnimationFrame(loop); if(flatNow) return; const gap=now-last, lazy=!S||LAZY.has(S.phase)||(needling&&!!$('meter'))||(S.phase==='pin'&&!busy); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
+  requestAnimationFrame(loop); if(flatNow) return; const gap=now-last, lazy=!S||LAZY.has(S.phase)||(needling&&!!$('meter'))||(flagged()&&!busy); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
   const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
   // On Auto, aim for 60: first draw fewer pixels, then drop a level. If fewer pixels didn't help, put them back
   if(D.level!=='auto'||stuck||!$('sheet').hidden||lazy){ span=count=0; return } if((calmFor-=dt)>0) return;
@@ -91,7 +92,7 @@ function loop(now){
   stage.setRes(D.res); keep();
 }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=S?.mode==='pin'; stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=flagged(); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
 const fit=()=>{ if(flatNow) document.body.style.setProperty('--fbot',(panel.offsetHeight+24)+'px'); const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96),panel.classList.contains('home')?0:panel.offsetHeight*(panel.classList.contains('play')?.86:1)-26) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
@@ -113,16 +114,13 @@ const marks=h=>h.log.map(l=>`<i class="t${l.tier<0?'x':l.tier}" title="${l.tier<
 let toastT; function toast(big,small='',cls='',ms=1500){ const t=$('toast'); t.className=''; void t.offsetWidth; t.innerHTML=`<b>${esc(big)}</b>`+(small?`<span>${small.includes('<')?small:esc(small)}</span>`:''); t.style.setProperty('--ms',ms+'ms'); t.className='show '+cls; clearTimeout(toastT); toastT=setTimeout(()=>{t.className='';t.textContent=''},calm?1800:ms) }
 const untilNext=()=>{ const m=Math.ceil((DAY-Date.now()%DAY)/6e4); return m>=60?`${Math.floor(m/60)}h ${m%60}m`:m+'m' };
 const put=(cls,html)=>{ pend=null; panel.className=cls; panel.innerHTML=html; panel.scrollTop=0; $('top').className=cls==='home'?'home':''; fit() };
-const houses={}, house=k=>houses[k]??=R.houseScore(k);
-// Working out the house pro's round takes a moment, so it happens off to the side
-const houseLater=k=>houses[k]!=null?Promise.resolve(houses[k]):new Promise(ok=>{ try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{houses[k]=e.data;w.terminate();ok(e.data)}; w.onerror=()=>setTimeout(()=>ok(house(k)),400); w.postMessage(k) }catch(e){ setTimeout(()=>ok(house(k)),400) } });
 
 /* ---------- Drawing the right screen ---------- */
 let inPlay=false;
 function render(){
   if(Party.code&&Party.room) catchUp();
   const on=S?.phase==='play'&&!!S.teed; if(on!==inPlay) Portal.sdk.playing(inPlay=on);
-  const ph=S?.phase??'home', flat=S?.mode==='pin'&&flatOn(); if(flat!==flatNow){ flatNow=flat; document.body.classList.toggle('flat',flat); if(!flat){ Flat.unmount(); document.body.classList.remove('fdark') } } if(!flat) want3D(); document.body.classList.toggle('pinui',S?.mode==='pin'&&!flat); $('clock').hidden=true; $('chain').hidden=true; hud();
+  const ph=S?.phase??'home', flat=S?.mode==='pin'&&flatOn(); if(flat!==flatNow){ flatNow=flat; document.body.classList.toggle('flat',flat); if(!flat){ Flat.unmount(); document.body.classList.remove('fdark') } } if(!flat) want3D(); document.body.classList.toggle('pinui',flagged()&&!flat); $('clock').hidden=true; $('chain').hidden=true; hud();
   $('side').innerHTML=S?.plain?`<button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:S?`<button class="round" data-do="bag" aria-label="Your bag, ${S.bag.length} cards">${icon('bag')}<em>${S.bag.length}</em></button><button class="round" data-do="pause" aria-label="Menu">${icon('menu')}</button>`:live()?(Net.me?`<button id="acct" class="in" data-do="account" aria-label="Your account">${face(CREW[Net.me.face]?Net.me.face:'bob')}</button>`:'<button id="acct" data-do="account">Sign up</button>'):'';
   // While you play, each caddie's face comes with what they do, so you never have to remember. Tap the arrow to fold it away
   const says=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length&&D.crewText!==false, fold=S&&!S.plain&&ph==='play'&&S.teed&&S.crew.length?`<button class="crewfold" data-do="crewtext" aria-label="${says?'Hide':'Show'} what your caddies do">${says?'▾':'▸'}</button>`:'';
@@ -130,7 +128,7 @@ function render(){
   if(S&&ph!=='over') stage.setCrew(S.crew);
   $('room').innerHTML=''; if(Party.code&&Party.room){ drawRoom(); const r=Party.room; if(r.phase==='lobby') return lobby(); if(r.phase==='done'||S.wait) return standings() }
   if(S?.mode==='tour'&&locked()&&ph!=='over'&&ph!=='hole') return passScreen();
-  ({home,pin:pinScreen,play:S?.teed?playing:intro,hole:scored,over:ended,draft,loot,map,shop,rest,event})[ph]();
+  ({home,pin:pinScreen,trio:trioScreen,play:S?.teed?playing:intro,hole:scored,over:ended,draft,loot,map,shop,rest,event})[ph]();
 }
 const heading=(a,b)=>{ $('title').textContent=a; $('sub').innerHTML=b };
 
@@ -138,11 +136,11 @@ function menuScene(){ const k=today(), P=R.dailyPlan(k), H=R.newDaily(k).hole; s
 /* ---------- Bring 3 friends, get the Gold ball. Looks only: it never helps a score ----------
    Your links carry a random code. A new browser that arrives on one and plays anything counts once. */
 const REF='stackedbag.ref', FRIENDS=3, myRef=()=>{ let r=localStorage.getItem(REF); if(!/^[a-z0-9]{8}$/.test(r||'')){ r=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join(''); localStorage.setItem(REF,r) } return r }, refq=()=>'r='+myRef();
-function creditFriend(){ if(!D.from||D.credited||!live()||!(D.played||D.bestHoles||Object.keys(D.pins||{}).length)) return; D.credited=true; Pin.credit(D.from).catch(()=>{ D.credited=false }) }
+function creditFriend(){ if(!D.from||D.credited||!live()||!(D.played||D.bestHoles||Object.keys({...D.pins,...D.trios}).length)) return; D.credited=true; Pin.credit(D.from).catch(()=>{ D.credited=false }) }
 let friendsAt=0;
 function checkFriends(){ if(D.gold||!live()||Date.now()-friendsAt<6e4) return; friendsAt=Date.now(); Pin.friends(myRef()).then(n=>{ n=+n||0; const was=D.friends; D.friends=n; if(n>=FRIENDS){ D.gold=1; stage.setBall?.('gold'); sfx.win(); toast('Gold ball unlocked!',`${n} friends played on your links. Your ball is gold now.`,'t5',4000) } if(n!==was||D.gold){ keep(); if(!S) render() } }).catch(()=>{}) }
 // Keep the streak alive: how long is left, and a calendar alarm so you don't forget
-function streakBar(done){ const n=streak(); if(!n) return ''; return done||D.lastDone===today()?`<div class="streakbar safe"><b>🔥 ${n}</b><span>day streak. Safe until tomorrow.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>`:`<div class="streakbar"><b>🔥 ${n}</b><span>day streak ends in <em>${untilNext()}</em>. Play today's daily to keep it.</span>${D.remind?'':'<button class="text" data-do="remind">Remind me</button>'}</div>` }
+function streakBar(){ const {n,saved}=pinRun(); if(!n) return ''; const ask=D.remind?'':'<button class="text" data-do="remind">Remind me</button>'; return pinRec(today())?`<div class="streakbar safe"><b>🔥 ${n}</b><span>day streak. Safe until tomorrow.</span>${ask}</div>`:`<div class="streakbar"><b>🔥 ${n}</b><span>${saved?'day streak, saved by a mulligan. Hit today\'s pin to keep it.':`day streak ends in <em>${untilNext()}</em>. Hit today's pin to keep it.`}</span>${ask}</div>` }
 const pad=n=>String(n).padStart(2,'0');
 function remindSheet(){ sheet(`<h2>Daily reminder</h2><p class="dim">Pick a time. Your phone's calendar will ping you every day, so you never lose your streak. Remove it from your calendar any time.</p><div class="stack">${[[8,'Morning','8:00 AM'],[12,'Lunch','12:00 PM'],[18,'After work','6:00 PM'],[21,'Evening','9:00 PM']].map(([h,n,t])=>`<button class="deal thin" data-do="remindat" data-h="${h}"><span class="round">⏰</span><span><b>${n}</b><span>${t} every day</span></span></button>`).join('')}</div><button class="text" data-do="shut">Never mind</button>`) }
 function remindAt(h){
@@ -154,14 +152,13 @@ function remindAt(h){
 function home(){
   checkFriends(); lgLoad();
   heading('Stacked Bag','Golf, but you play it with cards');
-  const k=today(), P=R.dailyPlan(k), d=fits(D.daily)?.key===k?D.daily:null, done=d?.phase==='over', t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null, T=THEMES[P.theme];
+  const t=fits(D.tour)&&D.tour.phase!=='over'?D.tour:null;
   menuScene();
-  put('home',`${streakBar(done)}<div class="stack">${pinButton()}<button class="who" data-do="daily">${face(P.crew[0])}<span><b>Daily #${P.n}: ${T.name}</b><span>${done?`${overUnder(R.toPar(d))}, ${num(d.points)} points. Next one in ${untilNext()}.`:d?`You are on hole ${d.n+1} of ${DAILY.holes} with ${num(d.points)} points.`:rival(P.n)?`<b class="beat">${esc(rival(P.n).name)} got ${num(rival(P.n).p)}. Beat it.</b>`:`Five hard holes, one try. The house pro got <i id="house">a score</i>.`}</span></span></button>
+  put('home',`${streakBar()}<div class="stack">${pinButton()}${trioButton()}
     <button class="who" data-do="tour">${face(t?.crew.at(-1)??'sal')}<span><b>${t?`The Tour: ${WORLDS[t.map.world].name}`:'The Tour'}</b><span>${t?`${many(t.done,'hole')} in, ${many(t.balls,'ball')} left. Keep going.`:SITE.pass&&!Net.me?.pass?'Build a ridiculous bag and see how far it goes. First course free.':'Build a ridiculous bag and see how far it goes. No timer.'}</span></span></button>
     ${PARTY&&live()?`<button class="who live" data-do="party">${face('connie')}<span><b>Party</b><span>Play live with friends. Share a link and everyone hits at once.</span></span></button>`:''}</div>
-    ${leagueBar()}${chips([['Streak',streak()],['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
-    <div class="row four"><button class="alt" data-do="yesterday">Yesterday</button><button class="alt" data-do="board">Scores</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
-  houseLater(k).then(v=>{ if($('house')) $('house').textContent=num(v) });
+    ${leagueBar()}${chips([['Streak',pinStreak()],['Best daily',trioBest()?tri(trioBest()):'None'],['Tour holes',D.bestHoles],['Tricks',Object.keys(D.tricks).length+'/'+Object.keys(TRICKS).length]])}
+    <div class="row three"><button class="alt" data-do="board">Scores</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div>`);
 }
 
 // The card you read before each hole. The daily clock has not started yet.
@@ -177,7 +174,7 @@ function intro(){
     <button class="go" data-do="teeoff">Tee off<i id="teein"></i></button></div>`);
 }
 const sides=H=>{ const [l,r]=H.edge.map(e=>e==='out'?'out of bounds':nameOf(H,e)); return tile('wind',l===r?`${l[0].toUpperCase()+l.slice(1)} on both sides`:`${l[0].toUpperCase()+l.slice(1)} left, ${r} right`,`${H.edge.some(e=>e!=='trees')?'Miss wide and it costs you a stroke.':`Miss wide and your next shot loses ${R.COST.trees}.`}${H.path?` There is a cart path down the ${H.path<0?'left':'right'}.`:''}`) };
-function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`${S.practice?'Practice: h':'H'}ole ${S.n+1} of ${holesOf()}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.on?` <b class="perk">${R.perkOf(S.on).tag}</b>`:''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
+function holeHead(){ const H=S.hole; heading(S.mode==='daily'?`Hole ${S.n+1} of ${holesOf()}`:`Hole ${S.done+(S.phase==='play'?1:0)}`,`Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}${S.on?` <b class="perk">${R.perkOf(S.on).tag}</b>`:''}${S.mode==='tour'?ballsRow(S.balls):''}`) }
 
 /* ---------- Playing a hole ---------- */
 const ARROW='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 3 6 12l9.500 9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -379,7 +376,7 @@ function scored(){
 function bestShot(){ let b=null; S.holes.forEach((h,i)=>h.log.forEach(l=>{ const v=l.tier<0?-1:l.m+(l.xm-1)*2; if(l.tier>=1&&(!b||v>b.v)) b={...l,v,hole:i+1} })); return b }
 const boast=b=>b?`<div class="brag">${tierTag(b.tier)}<span>Best shot: ${b.carry} yards on hole ${b.hole}.${b.tricks.length?` ${listOf(b.tricks.map(t=>TRICKS[t].name))}.`:''}</span></div>`:'';
 function ended(){
-  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(!S.told){ S.told=true; keep(); Portal.onRunComplete({mode:S.practice?'practice':S.mode,points:S.points,holes:S.holes.length,toPar:R.toPar(S)}) } if(S.practice) return practiceCard(); if(S.mode==='daily') return dailyCard();
+  if(S.hole?.pin&&shown!==JSON.stringify(S.hole)){setScene(S.hole);stage.tee(0)} stage.overCam(); if(!S.told){ S.told=true; keep(); Portal.onRunComplete({mode:S.mode,points:S.points,holes:S.holes.length,toPar:R.toPar(S)}) } 
   heading('The Tour',WORLDS[S.map.world].name); const H=S.hole;
   put('',`<h2 class="big">${S.quit?'Called it a day':'Out of balls'}</h2><p>${!S.quit&&S.result?`You needed ${num(S.cut)} on a ${BOSSES[H.boss]?BOSSES[H.boss].name.replace('The ','')+' ':''}${WEATHER[H.weather].name.toLowerCase()} hole and got ${num(S.result.total)}. `:''}You played ${many(S.done,'hole')} and cleared ${many(S.act,'course')}.</p>
     <div class="total"><strong>${num(S.points)} points</strong></div><p class="dim mid">${S.points>=D.bestTour?'Your best Tour yet.':`Your best is ${num(D.bestTour)}.`}</p>
@@ -387,39 +384,18 @@ function ended(){
     <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="newtour">New Tour</button></div>${S.quit?'':again()}`);
   if(live()) standing();
 }
-const perHole=G=>G.holes.map(h=>[h.home?h.strokes:0,h.points]);
-function practiceCard(){
-  const k=S.key, was=played(k); heading('Practice',THEMES[S.plan.theme].name);
-  put('',`<h2 class="big">${num(S.points)} points</h2><p>${overUnder(R.toPar(S))}. ${was?(S.points>was.points?`That beats the ${num(was.points)} you got on the day.`:`On the day you got ${num(was.points)}.`):'You missed this one on the day.'}</p><div id="versus"></div>
-    <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}<p class="dim mid">Practice doesn't touch your streak or the leaderboard.</p>
-    <div class="row even"><button class="go" data-do="practice" data-k="${k}">Go again</button><button class="alt" data-do="home">Main menu</button></div>`); versus(k,[['This time',S.points,1]]);
-}
-function dailyCard(){
-  const t=R.toPar(S), n=S.plan.n, h=house(S.key), v=rival(n); heading('Daily #'+n,THEMES[S.plan.theme].name);
-  put('',`<h2 class="big">${R.rankOf(S.points,h)}</h2><p>${overUnder(t)}.${v?S.points>=v.p?` You beat ${esc(v.name)}!`:` ${esc(v.name)} wins this one.`:''}${D.streak>1&&D.lastDone===S.key?` That's ${D.streak} days in a row.`:S.points>=D.bestPoints?' Your best daily yet.':` Your best is ${num(D.bestPoints)}.`}</p>
-    ${duel([['You',S.points],...(v?[[v.name,v.p]]:[]),['House pro',h]])}
-    <div class="slip">${S.holes.map(h=>`<div><b>Par ${h.par}</b><span class="marks">${marks(h)}<small>${h.home?R.scoreName(h.strokes,h.par):'Picked up'}</small></span><span>${num(h.points)}</span></div>`).join('')}</div>${boast(bestShot())}
-    <div id="standing"></div><div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="tour">Play the Tour</button></div><p class="dim mid">Next daily in ${untilNext()}.</p><button class="text" data-do="yesterday">Yesterday's course</button>${D.remind?'':'<button class="text" data-do="remind">Remind me to play tomorrow</button>'}`);
-  if(v&&S.points>=v.p&&!S.cheered){ S.cheered=1; sfx.win(); confetti(panel,26) }
-  if(live()) standing();
-}
-// Bars for you, a friend who challenged you and the house pro. The top score is lit up
-const duel=a=>{ const top=Math.max(...a.map(x=>x[1]),1); return `<div class="duel${a.length>2?' trio':''}">${a.map(([w,p])=>`<div class="${p===top?'win':''}"><span>${esc(w)}</span><i style="width:${Math.max(3,p/top*100)}%"></i><b>${num(p)}</b></div>`).join('')}</div>` };
 async function standing(){
-  const el=$('standing'), daily=S.mode==='daily'; if(!el) return; if(S.helped){ el.innerHTML='<p class="dim">Runs with an ad bonus stay off the leaderboard.</p>'; return fit() }
+  const el=$('standing'); if(!el) return; if(S.helped){ el.innerHTML='<p class="dim">Runs with an ad bonus stay off the leaderboard.</p>'; return fit() }
   if(!Net.me?.name){ el.innerHTML=`<div class="join"><span><b>Save your score</b>Get on the leaderboard and keep your streak on any phone.</span><button class="alt" data-do="account">${Net.me?'Pick a name':'Sign up'}</button></div>`; return fit() }
-  if(!daily&&!S.done) return; const G=S;
+  if(!S.done) return; const G=S;
   if(!S.sent){ el.innerHTML='<p class="dim">Saving your score&hellip;</p>'; try{ await post() }catch(e){ if(S!==G||!$('standing')) return; $('standing').innerHTML=`<p class="dim">${esc(e.message)}</p>${e.code===400?'':'<button class="text" data-do="retry">Try again</button>'}`; return fit() } }
-  try{ const a=await (daily?Net.boards.day(S.key):Net.boards.tour()); if(S===G&&$('standing')) $('standing').innerHTML=boardList(a,daily?'day':'tour',5) }catch(e){ if($('standing')) $('standing').innerHTML='' } fit();
+  try{ const a=await Net.boards.tour(); if(S===G&&$('standing')) $('standing').innerHTML=boardList(a,5) }catch(e){ if($('standing')) $('standing').innerHTML='' } fit();
 }
-const boardList=(a,kind,max=60)=>{ const rows=a.slice(0,max), mine=a.find(x=>x.me); if(mine&&!rows.includes(mine)) rows.push(mine); return `<ol class="board">${rows.map(x=>`<li class="${x.me?'me':''}"><b>${x.place}</b>${face(CREW[x.face]?x.face:'bob')}<span>${esc(x.name)}</span><span>${kind==='day'?overUnder(x.to_par):kind==='week'?many(x.played,'day'):kind==='tour'?many(x.holes,'hole')+(x.heat?` <em class="hb">H${x.heat}</em>`:''):many(x.played,'round')}</span><b>${num(x.points)}</b></li>`).join('')}</ol>` };
-const SQUARE=['⬜','🟩','🟦','🟪','🟧','💎'];
+const boardList=(a,max=60)=>{ const rows=a.slice(0,max), mine=a.find(x=>x.me); if(mine&&!rows.includes(mine)) rows.push(mine); return `<ol class="board">${rows.map(x=>`<li class="${x.me?'me':''}"><b>${x.place}</b>${face(CREW[x.face]?x.face:'bob')}<span>${esc(x.name)}</span><span>${many(x.holes,'hole')+(x.heat?` <em class="hb">H${x.heat}</em>`:'')}</span><b>${num(x.points)}</b></li>`).join('')}</ol>` };
 function shareText(){
-  if(S.mode==='pin') return pinText();
+  if(S.mode==='pin') return pinText(); if(S.mode==='trio') return trioText();
   const url='\n'+Net.address(), b=bestShot(), brag=b&&b.tier>=2?`\nBest shot: ${TIERS[b.tier].name}${b.tricks.length?` (${b.tricks.map(t=>TRICKS[t].name).join(', ')})`:''}`:'';
-  if(S.mode!=='daily') return `Stacked Bag, The Tour${S.heat?' 🔥 Heat '+S.heat:''}\n${num(S.points)} points, ${many(S.done,'hole')}, ${many(S.act,'course')} cleared\nCrew: ${S.crew.map(id=>CREW[id].name).join(', ')}${brag}${url}?${refq()}`;
-  const v=rival(S.plan.n), st=streak(), me=tag(Net.me?.name), dare=v?S.points>=v.p?`\nBeat ${v.name}'s ${num(v.p)} 😤`:`\nLost to ${v.name} by ${num(v.p-S.points)}`:'';
-  return `Stacked Bag #${S.plan.n}: ${THEMES[S.plan.theme].name}\n${num(S.points)} points, ${overUnder(R.toPar(S)).toLowerCase()} (${R.rankOf(S.points,house(S.key))})${st>1?`  🔥${st}`:''}\n`+S.holes.map(h=>`Par ${h.par} ${h.log.map(l=>l.tier<0?(l.zone==='out'?'🟥':'💦'):SQUARE[l.tier]).join('')} ${num(h.points)}`).join('\n')+brag+dare+`\nThink you can beat me?${url}?vs=${S.plan.n}.${S.points}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
+  return `Stacked Bag, The Tour${S.heat?' 🔥 Heat '+S.heat:''}\n${num(S.points)} points, ${many(S.done,'hole')}, ${many(S.act,'course')} cleared\nCrew: ${S.crew.map(id=>CREW[id].name).join(', ')}${brag}${url}?${refq()}`;
 }
 
 /* ---------- Tour picks: tap to choose, then confirm. Nothing locks in by accident ---------- */
@@ -442,7 +418,7 @@ function effects(){
 }
 const fxRow=()=>{ const a=effects(); return a.length?`<div id="fx">${a.map((e,i)=>`<button class="fx ${e.bad?'bad':e.w?'wx':'good'}" data-do="fx" data-i="${i}">${e.bad?'▼ ':e.w?'':'▲ '}${esc(e.n)}</button>`).join('')}</div>`:'' };
 // Up in the corner for the whole hole, even while the ball is in the air: your score so far and what's in effect
-function hud(){ const el=$('hud'); if(!el) return; const on=S&&S.phase==='play'&&S.teed&&!S.plain&&S.mode!=='pin'; if(!on){ if(el.innerHTML) el.innerHTML=''; return }
+function hud(){ const el=$('hud'); if(!el) return; const on=S&&S.phase==='play'&&S.teed&&!S.plain; if(!on){ if(el.innerHTML) el.innerHTML=''; return }
   const x=Math.max(.5,1+S.multi)*S.xm, html=`<div class="sc"><span><small>${S.mode==='tour'?'Run':'Total'}</small><b>${num(S.points)}</b></span><span><small>This hole</small><b>${num(S.flair)} <i>×${mult(x)}</i></b></span></div>${fxRow()}`;
   el.className=S.mode==='daily'&&!S.party?'clocked':''; if(html!==el.innerHTML) el.innerHTML=html }
 
@@ -463,48 +439,56 @@ function pinScreen(){
   const {n:run,saved}=pinRun();
   put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> ${saved?'A mulligan saved it. Swing today.':'Swing today to keep it.'}`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><p class="mid pinlead" id="pinlast"></p><p class="mid pinlead" id="pinlead"></p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
   pinLead(k); pinLast(k);
-  const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
+  spaceStarts(pinReady);
 }
+// Space or Enter works like the big button, for as long as that button is up
+function spaceStarts(f,at='#swing[data-do]'){ const b=panel.querySelector(at), key=e=>{ if(!b?.isConnected||!b.dataset.do) return removeEventListener('keydown',key); if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); f() } }; addEventListener('keydown',key) }
 // The needle starts only once you say so
 // A pin left open past midnight (phones keep tabs alive for days) switches to today's pin instead of sending a swing the server will refuse
-function freshPin(){ if(S?.mode!=='pin'||S.practice||S.key===today()||busy||document.querySelector('#meter .lane.on')) return false; pinStart(); toast('New day, new pin',`Pin #${Pin.numberOf(today())} is ready.`,'',2200); return true }
+function freshPin(){ if(S?.mode==='trio') return freshTrio(); if(S?.mode!=='pin'||S.practice||S.key===today()||busy||document.querySelector('#meter .lane.on')) return false; pinStart(); toast('New day, new pin',`Pin #${Pin.numberOf(today())} is ready.`,'',2200); return true }
 function pinReady(){ if(freshPin()) return; const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
 // The needle runs at a steady speed, and where you stopped it is measured to the millisecond
+function tapLane(el,sweep=Pin.SWEEP){ return new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
+  const at=t=>{ const f=((t-t0)/sweep)%2; return f<1?f:2-f }, paint=t=>needle.style.transform=`translateX(${at(t)*wide}px)`, off=()=>{ removeEventListener('keydown',key); removeEventListener('pointerdown',end) };
+  const end=e=>{ if(e?.target?.closest?.('#side,#sheet,#toast')) return; e?.preventDefault?.(); if(over) return; const t=tapAt(e,t0); if(t-t0<120) return; over=true; navigator.vibrate?.(12); off(); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); (flatNow?sfx.ftick:sfx.tap)(); done(d) };
+  const key=e=>{ if(!e.repeat&&(e.code==='Space'||e.code==='Enter')) end(e) }; addEventListener('keydown',key); addEventListener('pointerdown',end);   // anywhere on the screen counts, so a thumb never misses the button
+  const go=t=>{ if(over||!needle.isConnected) return off(); paint(t); requestAnimationFrame(go) }; requestAnimationFrame(go) }) }
 async function pinSwing(){
-  const one=el=>new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
-    const at=t=>{ const f=((t-t0)/Pin.SWEEP)%2; return f<1?f:2-f }, paint=t=>needle.style.transform=`translateX(${at(t)*wide}px)`;
-    const end=e=>{ if(e?.target?.closest?.('#side,#sheet,#toast')) return; e?.preventDefault?.(); if(over) return; const t=tapAt(e,t0); if(t-t0<120) return; over=true; navigator.vibrate?.(12); removeEventListener('keydown',key); removeEventListener('pointerdown',end); paint(t); const d=at(t)-.5; el.classList.remove('on'); el.classList.add('done',Math.abs(d)<.025?'l0':Math.abs(d)<.1?'l1':'l3'); (flatNow?sfx.ftick:sfx.tap)(); done(d) };
-    const key=e=>{ if(!e.repeat&&(e.code==='Space'||e.code==='Enter')) end(e) }; addEventListener('keydown',key); addEventListener('pointerdown',end);   // anywhere on the screen counts, so a thumb never misses the button
-    const go=t=>{ if(over||!needle.isConnected){ removeEventListener('pointerdown',end); removeEventListener('keydown',key); return } paint(t); requestAnimationFrame(go) }; requestAnimationFrame(go) });
-  const a=await one($('m0')); if(!$('swing')) return; $('swing').textContent='Again!'; const b=await one($('m1')); if(S?.mode!=='pin') return;
+  const a=await tapLane($('m0')); if(!$('swing')) return; $('swing').textContent='Again!'; const b=await tapLane($('m1')); if(S?.mode!=='pin') return;
   const k=S.key, H=S.hole, r=Pin.shot(H,a,b);
   if(S.practice){ busy=true; await flatFly(r); busy=false; if(S?.mode!=='pin') return; S.tried=r; S.fresh=1; return render() }
   D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; logPin(k,r.score); keep(); Count.step('start');
   if(flatNow){ busy=true; await flatFly(r); Count.hole(); busy=false; if(S?.mode!=='pin') return; S.fresh=1; return render() }
-  busy=true; stage.hideAim(); panel.classList.add('away'); fit(); setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(.6); sfx.hit(.6); stage.burst([0,0],'grass',8);
-  const run=Pin.runOut(H,r), read=pinRead(), close=r.ft<10; if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed); let foot=99;
-  await stage.flyPin(r.at,run,r.carry,{ft:r.ft,onHop:sfx.hop,onRing:i=>{ sfx.ring(i); read.lit(i); navigator.vibrate?.(14) },
-    onFt:(d,down)=>{ read.show(d); if(down&&d<15&&Math.floor(d)!==foot){ foot=Math.floor(d); if(!calm) sfx.near(1-d/15) } },   // down on the green it ticks once a foot, slowing as the ball does
-    onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40,.35); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26,.3) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,.2); navigator.vibrate?.(close?25:12) } }});
-  if(r.score===100){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120,.32); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',.8); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
+  busy=true; await flyShot(H,r); Count.hole(); busy=false; panel.classList.remove('away'); if(S?.mode!=='pin') return; S.fresh=1; render();
+}
+// Swing, flight, landing and the call. The pin hits from the tee. The daily hits from anywhere, lays up (lay) and putts
+async function flyShot(H,r,{from=[0,0],aim,lay=false,putt=false,power=.6,ace=true,left=0}={}){
+  stage.hideAim(); panel.classList.add('away'); fit(); const close=!lay&&r.ft<10; let foot=99, read;
+  const onRing=i=>{ sfx.ring(i); read.lit(i); navigator.vibrate?.(14) }, onFt=(d,down)=>{ read.show(d); if(down&&d<15&&Math.floor(d)!==foot){ foot=Math.floor(d); if(!calm) sfx.near(1-d/15) } };   // down on the green it ticks once a foot, slowing as the ball does
+  if(putt){ read=pinRead(); sfx.putt(); await stage.puttPin(from,r.at,{ft:r.ft,onRing,onFt}) }
+  else{ setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(power); sfx.hit(power); stage.burst(from,'grass',8);
+    const run=Pin.runOut(H,r,{from,lay}); read=pinRead(); if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed);
+    await stage.flyPin(r.at,run,r.carry,{ft:r.ft,from,aim,lay,onHop:sfx.hop,onRing,onFt,
+      onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40,lay?.8:.35); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26,lay?.7:.3) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,lay?.6:.2); navigator.vibrate?.(close?25:12) } }}) }
+  if(r.ft<=Pin.CUP){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120,.32); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',.8); sfx.win(); toast(ace?'HOLE IN ONE!':"IT'S IN!",'A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
+  else if(r.score===undefined&&(lay||r.wet)){ read.set(r.wet?(r.zone==='water'?'In the drink':'Out of bounds'):`${left} yd`,false,r.wet?`drop, ${left} yd left`:'left to the pin'); if(r.wet) sfx.lose(); else if(r.zone==='fairway'||r.zone==='green'){ sfx.ok(); toast(r.c==='send'?'Bombed it':'Fairway','','',1300) } else toast(`In the ${nameOf(H,r.zone==='path'?'cart path':r.zone)}`.replace('In the cart','On the cart'),'','',1300) }
   else { read.set(pinLabel(r),close); if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60,.28); toast('Stuck it!','','shout near',1800); navigator.vibrate?.([30,30,30]) } else if(close){ sfx.pure(); stage.burst(r.at,'win',26,.25); toast('Close!','','shout near',1500) } else if(r.ft<20&&!r.wet){ sfx.ok(); toast('Nice shot','','',1300) } }
-  await wait(calm?0:close?500:250); stage.pinCam(r.at);
-  Count.hole(); await wait(calm?0:close?1100:850); read.gone(); busy=false; panel.classList.remove('away'); S.fresh=1; render();
+  await wait(calm?0:close?500:250); if(!lay) stage.pinCam(r.at); await wait(calm?0:close?1100:850); read.gone();
 }
 // The live distance at the bottom of the screen while the ball is up, where the panel was
 function pinRead(){ const el=$('pinread'); let was=''; el.className='on'; el.innerHTML='<b></b><span>to the pin</span>'; const b=el.firstChild, put=t=>{ if(t!==was) b.textContent=was=t };
   return {show:d=>put(d>=90?Math.round(d/3)+' yd':d>=30?Math.round(d)+' ft':Pin.feet(d)), lit:i=>{ el.classList.add('r'+i); b.getAnimations?.().forEach(a=>a.cancel()); if(!calm) b.animate([{scale:1.16},{scale:1}],{duration:260,easing:'ease-out'}) },
-    set:(t,hot)=>{ put(t); el.lastChild.textContent=/\d/.test(t)?'from the cup':''; el.classList.add('fin'); if(hot) el.classList.add('gold') }, gone:()=>{ el.className='' }} }
+    set:(t,hot,sub)=>{ put(t); el.lastChild.textContent=sub??(/\d/.test(t)?'from the cup':''); el.classList.add('fin'); if(hot) el.classList.add('gold') }, gone:()=>{ el.className='' }} }
 // The score runs up from nothing, ticking as it goes
-function runUp(el,to){ if(calm||!el||to<=0) return; const num=el.firstChild, ms=500+to*6, t0=performance.now()+260; let step=0; el.classList.add('running');
-  const go=t=>{ if(!el.isConnected) return; const k=Math.min(1,Math.max(0,(t-t0)/ms)), e=1-(1-k)**3, v=to*e; num.data=(k<1?v:to).toFixed(2); if(k<1){ if(v>=step){ step=v+Math.max(4,to/16); sfx.count(v/100) } requestAnimationFrame(go) } else { el.classList.remove('running'); el.classList.add('landed'); if(to>=60) sfx.coin() } }; num.data='0.00'; requestAnimationFrame(go) }
+function runUp(el,to,max=100){ if(calm||!el||to<=0) return; const num=el.firstChild, ms=500+to/max*600, t0=performance.now()+260; let step=0; el.classList.add('running');
+  const go=t=>{ if(!el.isConnected) return; const k=Math.min(1,Math.max(0,(t-t0)/ms)), e=1-(1-k)**3, v=to*e; num.data=(k<1?v:to).toFixed(2); if(k<1){ if(v>=step){ step=v+Math.max(max/25,to/16); sfx.count(v/max) } requestAnimationFrame(go) } else { el.classList.remove('running'); el.classList.add('landed'); if(to>=max*.6) sfx.coin() } }; num.data='0.00'; requestAnimationFrame(go) }
 function pinResult(){
   if(flatNow) return flatResult();
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n);
   const gone=m.zone==='water'||m.zone==='out'; stage.ringsShow(gone?999:m.ft); stage.pinCam(m.at); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!gone&&m.score<100; stage.restBall(m.at) }
   const vs=v?m.score>=v.p?`<p class="mid">You beat ${esc(v.name)} by <b>${(m.score-v.p).toFixed(2)}</b>.</p>`:`<p class="mid">${esc(v.name)} wins by <b>${(v.p-m.score).toFixed(2)}</b>.</p>`:'';
   put('',`<div class="fres"><p class="fbig">${m.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(m)}${m.score===100?' · hole in one!':''}</p></div>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>${pinHooks(k,m)}
-    <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="home">Main menu</button></div><p class="dim mid ftmrw">Tomorrow: ${tomorrowOf(k)} · new pin in ${untilNext()}</p>`);
+    <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button>${trioNow(today()).over?'<button class="alt" data-do="home">Main menu</button>':'<button class="alt" data-do="trio">Play the Daily</button>'}</div><p class="dim mid ftmrw">Tomorrow: ${tomorrowOf(k)} · new pin in ${untilNext()}</p>`);
   if(S.fresh===1) runUp(panel.querySelector('.fbig'),m.score); S.fresh=0;
   if(v&&m.score>=v.p&&!m.cheered){ m.cheered=1; keep(); sfx.win(); confetti(panel,26) }
   pinLoad();
@@ -517,6 +501,69 @@ async function pinLoad(){
   $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct>=99?pct.toFixed(2):pct.toFixed(1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:`You're the first one on the green today.`}</p><div id="pinboards"></div>`; lgBoards(); if(lgs.length) lgLoad(true).then(()=>{ if(S===G) lgBoards() });
 }
 // 20 bars of 5 points each, like the daily trivia charts. Yours is lit up
+/* ---------- The daily: a par 3, a par 4 and a par 5. Rules in trio.js, swing and ball flight shared with the pin ---------- */
+// What's saved for a day is only the taps ({m:[[club,distance,direction]...]}), and the round is played back from them
+const trioRec=k=>D.trios?.[k], trioOn=k=>{ const m=trioRec(k)?.m; return !!m?.length&&m.length<=6 };
+function trioNow(k){ try{ return Trio.play(k,trioRec(k)?.m||[]) }catch(e){ if(D.trios) delete D.trios[k]; return Trio.start(k) } }   // a round the current rules can't play starts over
+const trioLog=()=>D.trioLog??=[], trioBest=()=>Math.max(0,...trioLog().map(x=>x[1])), tri=v=>v.toFixed(2);
+function trioStart(){ const k=today(); S={v:4,rv:R.VERSION,mode:'trio',phase:'trio',key:k,plain:true,crew:[],bag:[],show:null,hole:Trio.holesOf(k)[0]}; render() }
+function trioButton(){ const k=today(), n=Pin.numberOf(k), st=trioNow(k), v=rival('t'+n), done=st.over, going=trioOn(k)&&!done;
+  return `<button class="who ${!done&&pinRec(k)?'hot':''}" data-do="trio"><span class="face flagface triface" aria-hidden="true"><i>3</i><i>4</i><i>5</i></span><span><b>Daily #${n}: par 3, 4, 5</b><span>${done?`${tri(st.total)} out of 300. See how you rank.`:going?`You're on hole ${st.n+1} of 3 with ${tri(st.total)}. Keep going.`:v?`<b class="beat">${esc(v.name)} scored ${tri(v.p)}. Beat it.</b>`:'Three holes, six shots. Get closest on every one.'}</span></span></button>` }
+// The three holes along the top of the card: what each one scored, and the shots you have left on this one
+function trioStrip(st,i){ return `<ol class="tri">${st.holes.map((H,j)=>{ const h=st.done[j], n=Trio.shotsOf(H.par), used=j===st.n?st.shot:j<st.n?n:0; return `<li class="${j===i?'on':''}"><span>Par ${H.par}</span>${h?`<b>${tri(h.score)}</b>`:`<b class="balls" aria-label="${n-used} of ${n} shots left">${Array.from({length:n},(_,q)=>`<i class="${q<used?'x':''}"></i>`).join('')}</b>`}</li>` }).join('')}</ol>` }
+const yardsLeft=(H,at)=>Math.max(1,Math.round(Math.hypot(H.pin-at[0],H.ps-at[1]))), LIE={rough:'in the rough',sand:'in the sand',crater:'in a crater',trees:'in the trees',path:'on the cart path',drop:'playing a drop',fairway:'on the fairway',green:'on the green'};
+const parLine=H=>`par ${H.par}, ${yardsLeft(H,[0,0])} yards`;
+const lanes=()=>{ const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`; return `<div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div>` };
+function trioScreen(){
+  const k=S.key, st=trioNow(k), n=Pin.numberOf(k); if(st.over&&S.show==null) return trioResult(st); if(S.show!=null) return trioHole(st,S.show);
+  const H=S.hole=st.hole, os=Trio.options(st), v=rival('t'+n), first=!st.n&&!st.shot, left=yardsLeft(H,st.pos), shots=Trio.shotsOf(H.par), last=st.shot===shots-1;
+  heading(`Daily #${n}`,`Hole ${st.n+1} of 3, ${parLine(H)}, ${WORLDS[H.world].name}`); stage.setCrew([]); setScene(H); stage.setRivals?.([]); stage.hideAim(); stage.tee(st.pos); stage.hold(CARDS[os[0].c==='putt'?'putter':os[0].c==='green'?'iron7':'driver'].art);
+  if(st.lie==='green'){ stage.golfer&&(stage.golfer.visible=false); stage.restBall(st.pos); stage.pinCam(st.pos) } else if(!st.shot) stage.overCam();
+  const hard=Trio.LIES[st.lie], say=first?v?`<b class="beat">${esc(v.name)} scored ${tri(v.p)}. Beat it.</b>`:'<b>1 shot, then 2, then 3.</b> Closest to the pin on every hole.':st.lie==='green'?`<b>Last shot.</b> ${Pin.feet(Math.hypot(H.pin-st.pos[0],H.ps-st.pos[1])*3)} to the cup.`:`<b>${last?shots>1?'Last shot.':'One shot.':`Shot ${st.shot+1} of ${shots}.`}</b> ${st.shot?`${left} yards left, ${LIE[st.lie]||'on the fairway'}.${hard?' The needle is quicker.':''}`:`${left} yards to the pin.`}`;
+  const what=o=>o.pin?'At the flag':`${Math.round(o.yards)} yd, leaves ${Math.round(o.left)}`, pick=os.length>1?`<div class="row even tripick">${os.map(o=>`<button class="${o.c==='send'?'go':'alt'}" data-do="trioready" data-c="${o.c}"><b>${o.c==='send'?'Send it':'Safe'}</b><span>${what(o)}</span><span>${o.c==='send'?'Fast and risky':'Steady needle'}</span></button>`).join('')}</div>`:`${os[0].c==='send'?`<p class="dim mid tritip">It's a long way, so you have to send it. Fast needle.</p>`:''}<button class="go swingnow" id="swing" data-do="trioready" data-c="${os[0].c}" style="width:100%">I'm ready</button>`;
+  put('',`${trioStrip(st,st.n)}<p class="mid pinsay">${say}</p>${first?'<p class="mid pinlead" id="pinlead"></p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. Each hole scores up to 100.</li></ol>':''}${lanes()}${pick}${touch?'':`<p class="dim mid keys">${os.length>1?'Pick one, then click':'Click'} anywhere or press Space to tap.</p>`}`);
+  if(first) trioLead(k); if(os.length<2) spaceStarts(()=>trioReady(os[0].c));
+}
+// A daily you haven't started moves on to today's if the page was left open past midnight. One you've started can still be finished
+function freshTrio(){ if(S?.mode!=='trio'||S.key===today()||busy||trioOn(S.key)||document.querySelector('#meter .lane.on')) return false; trioStart(); toast('New day, new holes',`Daily #${Pin.numberOf(today())} is ready.`,'',2200); return true }
+function trioReady(c){ if(S?.mode!=='trio'||busy||panel.querySelector('.lane.on')||freshTrio()) return; const o=Trio.options(trioNow(S.key)).find(o=>o.c===c); if(!o) return;
+  const row=panel.querySelector('.tripick'); if(row) row.outerHTML='<button class="go swingnow" id="swing" style="width:100%">Swing!</button>'; else { const b=$('swing'); if(!b?.dataset.do) return; delete b.dataset.do; b.textContent=c==='putt'?'Putt!':'Swing!' }
+  panel.querySelector('.pinhow')?.remove(); panel.querySelector('.tritip')?.remove(); fit(); trioSwing(o) }
+async function trioSwing(o){
+  const G=S, k=S.key, speed=Pin.SWEEP*o.sweep, a=await tapLane($('m0'),speed); if(S!==G||!$('swing')) return; $('swing').textContent='Again!'; const b=await tapLane($('m1'),speed); if(S!==G||!$('swing')) return;
+  const cut=v=>Math.round(v*1e4)/1e4, mv=[o.c,cut(a),cut(b)], st=trioNow(k), H=st.hole, r=Trio.hit(st,...mv), old=trioRec(k)?.m||[];
+  D.trios={...Object.fromEntries(Object.entries(D.trios||{}).filter(([d])=>d>=dayBefore(k))),[k]:{...trioRec(k),m:[...old,mv]}}; if(st.over) D.trioLog=[...trioLog().filter(x=>x[0]!==k),[k,st.total]].slice(-200); keep(); Count.step('start');
+  busy=true; const lay=!r.last&&!r.pin; await flyShot(H,r,{from:r.from,aim:r.to,lay,putt:r.c==='putt',power:r.c==='putt'?.1:r.c==='green'?.6:r.c==='safe'?.85:1.1,ace:!r.shot,left:yardsLeft(H,r.drop||r.at)}); busy=false; panel.classList.remove('away'); if(r.last) Count.hole(); if(S!==G) return;
+  if(r.last&&!st.over) S.show=r.n; if(st.over) Portal.onRunComplete({mode:'daily',points:st.total,holes:3}); S.fresh=1; render();
+}
+// Look at the green again: where the ball finished on that hole
+function trioGreen(H,h){ S.hole=H; setScene(H); const gone=h.zone==='water'||h.zone==='out'; stage.setCrew([]); stage.ringsShow(gone?999:h.ft); if(!gone&&h.ft>90) stage.layCam(h.at); else stage.pinCam(gone?[H.pin-6,H.ps]:h.at); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!gone&&h.score<100; stage.restBall(h.at) } }
+function trioHole(st,i){ const h=st.done[i], H=st.holes[i], N=st.holes[i+1]; heading(`Daily #${Pin.numberOf(S.key)}`,`Hole ${i+1} of 3, ${parLine(H)}, ${WORLDS[H.world].name}`); trioGreen(H,h);
+  put('',`${trioStrip(st,i)}<div class="fres"><p class="fbig">${tri(h.score)}<small> / 100</small></p><p class="ffeet">${pinLabel(h)}</p></div><p class="mid pinsay">${i?`${tri(st.total)} after two holes. `:''}Next: ${parLine(N)}. You get ${many(Trio.shotsOf(N.par),'shot')}.</p><button class="go" data-do="trionext" style="width:100%">Next hole</button>`);
+  if(S.fresh===1) runUp(panel.querySelector('.fbig'),h.score); S.fresh=0; spaceStarts(()=>DO.trionext(),'[data-do=trionext]') }
+function trioResult(st){
+  const k=S.key, n=Pin.numberOf(k), v=rival('t'+n), best=trioBest(), h=st.done[2]; heading(`Daily #${n}`,'Par 3, 4, 5. Closest to the pin'); trioGreen(st.holes[2],h);
+  const vs=v?`<p class="mid">${st.total>=v.p?`You beat ${esc(v.name)} by <b>${tri(st.total-v.p)}</b>.`:`${esc(v.name)} wins by <b>${tri(v.p-st.total)}</b>.`}</p>`:'';
+  put('',`<div class="fres"><p class="fbig">${tri(st.total)}<small> / 300</small></p></div><ol class="tri big">${st.done.map(h=>`<li><span>Par ${h.par}</span><b>${tri(h.score)}</b><em>${pinLabel(h)}</em></li>`).join('')}</ol>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>
+    <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="${pinRec(today())?'home':'pin'}">${pinRec(today())?'Main menu':"Today's pin"}</button></div><p class="dim mid ftmrw">${trioLog().length>1?`Your best is ${tri(best)}. `:''}New holes in ${untilNext()}</p>`);
+  if(S.fresh===1) runUp(panel.querySelector('.fbig'),st.total,300); S.fresh=0; const m=trioRec(k); if(v&&st.total>=v.p&&!m.cheered){ m.cheered=1; keep(); sfx.win(); confetti(panel,26) }
+  trioLoad(st);
+}
+async function trioLoad(st){
+  if(!live()) return; const k=S.key, G=S, m=trioRec(k); let b;
+  try{ b=S.board=m.sent?await Pin.trioBoard(k):await Pin.trioSend(k,m.m,tag(Net.me?.name)); m.sent=1; keep() }catch(e){ if(S===G&&$('pinstats')) $('pinstats').innerHTML=`<p class="dim mid">${esc(e.message)} ${e.code===400?'':'<button class="text" data-do="trio">Try again</button>'}</p>`; return fit() }
+  if(S!==G||!$('pinstats')) return; const others=b.n-1, pct=others>0?b.beat/others*100:100;
+  $('pinstats').innerHTML=`<p class="mid pinrank">${others>0?`Better than <b>${pct.toFixed(pct>=99?2:1)}%</b> of ${num(others)} ${others===1?'golfer':'golfers'} today`:"You're the first to finish today."}</p><p class="pinboardh">Today's leaderboard</p>${trioTable(b,innerHeight<720?3:5)}`; fit();
+}
+// The top of the board, with your own row at the bottom if you're further down
+function trioTable(b,max,week){ const a=b.top||[], i=a.findIndex(r=>r.me), top=a.slice(0,max); if(i>=max) top[max-1]=a[i]; else if(i<0&&b.me) top.splice(max-1,1,{...b.me,me:true});
+  return `<ol class="pinboard">${top.map(r=>`<li class="${r.me?'me':''}"><span>${r.place}</span><b>${r.me?'You':esc(r.name||'Guest')}${week?`<small>${many(r.days,'day')}</small>`:''}</b><em>${tri(+r.score)}</em></li>`).join('')}</ol>` }
+function trioLead(k){ if(!live()) return; Pin.trioBoard(k).then(b=>{ const el=$('pinlead'), t=b?.top?.[0]; if(!el||S?.key!==k||S.mode!=='trio') return; el.innerHTML=t?`Today's leader: <b>${esc(t.name||'a guest')}</b>, ${tri(+t.score)}`:'Nobody has finished today. Be the first.'; fit() }).catch(()=>{}) }
+function trioText(){
+  const k=S.key, n=Pin.numberOf(k), st=trioNow(k), v=rival('t'+n), me=tag(Net.me?.name), b=S.board, others=b?b.n-1:0, bar=s=>'🟩'.repeat(Math.round(s/20))+'⬜'.repeat(5-Math.round(s/20));
+  return `Stacked Bag ⛳ Daily #${n}: ${tri(st.total)} / 300\n${st.done.map(h=>`Par ${h.par} ${bar(h.score)} ${h.zone==='water'?'💦':h.zone==='out'?'Out of bounds':h.score===100?'IN THE HOLE':Pin.feet(h.ft)}`).join('\n')}${others>0?`\nBetter than ${(b.beat/others*100).toFixed(0)}% of ${num(others)} today`:''}${v?st.total>=v.p?`\nBeat ${v.name}'s ${tri(v.p)} 😤`:`\nLost to ${v.name} by ${tri(v.p-st.total)}`:''}\nThink you can beat me?\n${Net.address()}?vs=t${n}.${Math.round(st.total*100)}${me?'.'+encodeURIComponent(me):''}&${refq()}`;
+}
+
 /* ---------- The flat pin (preview) ---------- */
 // Every pin you've hit, newest last, so we can show your streak, your best and your last week
 const pinLog=()=>D.pinLog??=Object.entries(D.pins||{}).map(([d,m])=>[d,m.score]).sort();
@@ -654,22 +701,6 @@ async function spinIt(b){
   const w=W[r.i], box=el.parentNode; $('won').innerHTML=`<b class="${w.bad?'down':'up'}">${w.name}</b> ${w.text}`; if(!calm){ el.animate([{transform:`rotate(${end}deg) scale(1)`},{transform:`rotate(${end}deg) scale(1.07)`,offset:.35},{transform:`rotate(${end}deg) scale(1)`}],{duration:260}); $('won').animate([{transform:'scale(.6)',opacity:0},{transform:'scale(1.08)',opacity:1,offset:.6},{transform:'scale(1)'}],{duration:240}) }
   if(w.bad){ sfx.honk(); shake(box); box.insertAdjacentHTML('beforeend',`<span class="honk">${picture('goose')}</span>`) } else{ w.id==='jackpot'||w.id==='double'?sfx.win():sfx.pure(); confetti(box,w.id==='jackpot'?44:w.id==='double'?30:20) }
   if(S.party) Party.shout('shot',{k:'spin',v:S.perk}); b.disabled=false; b.dataset.do='spun'; b.textContent=tour?'Back to the shop':S.party?'Standings':'Next hole';
-}
-
-/* ---------- Yesterday's course ---------- */
-const yday=()=>dayBefore(today()), clubs={}, clubLater=k=>clubs[k]?Promise.resolve(clubs[k]):new Promise(ok=>{ const self=()=>setTimeout(()=>ok(clubs[k]=R.clubhouse(k)),300); try{ const w=new Worker(new URL('./house.js',import.meta.url),{type:'module'}); w.onmessage=e=>{clubs[k]=e.data;w.terminate();ok(e.data)}; w.onerror=self; w.postMessage({avg:k}) }catch(e){ self() } });
-// What this player shot on a day, if they played it
-function played(k){ const d=D.daily, h=D.history.find(h=>h.key===k), H=d?.key===k&&d.phase==='over'?perHole(d):h?.holes; return h||(d?.key===k&&d.phase==='over')?{points:h?.points??d.points,par:h?.par??R.toPar(d),holes:H?.map(([s,p])=>({strokes:s,points:p}))}:null }
-async function versus(k,mine=[]){
-  const [pro,avg]=await Promise.all([houseLater(k),clubLater(k)]), el=$('versus'); if(!el) return avg; const a=[...mine,['Clubhouse average',avg.points],['House pro',pro]], top=Math.max(...a.map(r=>r[1]));
-  el.className='duel trio'; el.innerHTML=a.map(([n,v,me])=>`<div class="${me?'win':''}"><span>${n}</span><i style="width:${Math.max(3,v/top*100)}%"></i><b>${num(v)}</b></div>`).join(''); fit(); return avg;
-}
-function yesterdaySheet(){
-  const k=yday(), P=R.dailyPlan(k), was=played(k), T=R.newDaily(k), hs=[], going=fits(D.past)?.key===k&&D.past.phase!=='over'; for(let i=0;i<DAILY.holes;i++){ hs.push(T.hole); if(i<DAILY.holes-1) R.nextDaily(T) }
-  sheet(`<h2>Yesterday's course</h2><p class="dim">${R.isWarmup(k)?'Warm-up':'Daily #'+P.n}: ${THEMES[P.theme].name}, ${new Date(k+'T12:00').toLocaleDateString('en-US',{month:'long',day:'numeric'})}</p><p>${was?`You shot <b>${num(was.points)}</b>, ${overUnder(was.par).toLowerCase()}.`:'You missed this one. Here is what an average golfer did with it.'}</p><div id="versus" style="min-height:96px"></div>
-    <ol class="board yd">${hs.map((H,i)=>{ const w=was?.holes?.[i]; return `<li><b>${i+1}</b><span>${WORLDS[H.world].name}<small>Par ${H.par}, ${H.pin} yards${H.weather!=='clear'?', '+WEATHER[H.weather].name.toLowerCase():''}</small></span><span data-avg="${i}">${w?w.strokes?many(w.strokes,'stroke'):'Picked up':''}</span><b>${w?num(w.points):''}</b></li>` }).join('')}</ol>
-    <button class="go" data-do="practice">${going?'Keep practicing':'Practice it'}</button><p class="dim mid">Free, as many times as you like. It doesn't touch your streak or the leaderboard. The average is ${9} simulated rounds.</p><button class="text" data-do="shut">Not now</button>`);
-  versus(k,was?[['You',was.points,1]]:[]).then(avg=>{ if(!was?.holes) for(const e of $('sheet').querySelectorAll('[data-avg]')) e.textContent='Average '+avg.holes[e.dataset.avg].strokes.toFixed(1) });
 }
 
 /* ---------- Party: everyone plays the same holes at the same time ---------- */
@@ -827,20 +858,20 @@ function helpSheet(){ sheet(`<h2>How to play</h2><ul class="list"><li>Pick one c
   <h3>Points × multi</h3><p>Your score on the hole plus flair makes the points. Combos, trick shots and caddies make the multi. Hitting a plain club at the flag is safe but small. Slice into Hook, wind up then Unload, or stack everything on one swing and it gets silly. Every stroke over par cuts the hole in half again.</p>
   <h3>The swing</h3><p>Once you pick your cards you stop the needle twice. The first is distance, the second is left or right. Both dead centre is a perfect swing and adds to your multi. Miss badly and you are in the trees, the water or out of bounds, and something stupid might happen to your ball on the way. More cards make it faster, and the weather messes with it.</p>
   <h3>Left and right</h3><p>The arrows aim you 10 or 20 yards off the flag. Use them to go around trouble, or to make room for a shot that bends. A Slice bends right and a Hook bends left, so one after the other goes straight.</p>
-  <h3>The daily</h3><p>Five hard holes, one try, and everyone gets the same bag, caddies, wind and weather. You have ${DAILY.clock} seconds to pick each shot, and seconds you don't use are worth points. Try to beat the house pro.</p>
+  <h3>The pin and the daily</h3><p>No cards here, just the needle. The pin is one hole and one swing a day. The daily is a par 3, a par 4 and a par 5 with 1, 2 and 3 shots, and you score how close you finish on each, up to 300. On a long shot you pick Safe or Send it. Send it goes further, but the needle is faster and a miss goes a lot wider. A bad lie makes the needle faster too. Everyone gets the same holes, and your first round is the one that counts.</p>
   ${PARTY&&live()?`<h3>Party</h3><p>Send a link and everyone plays the same holes at the same time, with the same cards and the same clock. You can see where their balls end up and how they're scoring. Every hole has two crowns, one for the fewest strokes and one for the most points, and the most crowns wins. Up to ${Party.MAX} people.</p>`:''}
   <h3>The Tour</h3><p>Every hole has a score to beat, and it keeps climbing. Miss it and you lose a ball. Run out and you're done. Holes pay cash and cards, tough holes pay a caddie, and you can hold five caddies at once. No timer.</p>
   <h3>Weather</h3><ul class="list">${Object.entries(WEATHER).filter(([,w])=>w.wild).map(([k,w])=>`<li><b>${w.name}.</b> ${w.text}</li>`).join('')}</ul>${CLOSE}`) }
 const LEVELS={auto:'Auto',0:'Low',1:'Medium',2:'High'};
 function settingsSheet(){ const t=(k,n,s)=>`<button class="set" role="switch" aria-checked="${!!D[k]}" data-do="toggle" data-k="${k}"><span>${n}<small>${s}</small></span><i></i></button>`; sheet(`<h2>Settings</h2>${t('pick','Caddie picks a club','Every shot starts with the club that fits')}${t('sound','Sound','Swings, splashes and thunder')}${t('fast','Fast mode','Quicker swings, ball flight and scoring')}<div class="set col"><span>Graphics<small>Low saves battery. Auto steps down if things get choppy</small></span><div class="tabs">${['auto',0,1,2].map(k=>`<button data-do="level" data-k="${k}" aria-selected="${String(D.level)===String(k)}">${LEVELS[k]}</button>`).join('')}</div></div>${CLOSE}`) }
-const TABS={day:'Today',week:'Week',all:'All time',tour:'Tour',mine:'Mine'};
+const TABS={day:'Today',week:'Week',tour:'Tour',mine:'Mine'};
 // The week runs Monday to Sunday, midnight UTC, like the daily
 const weekLeft=()=>{ const n=Date.now(), d=(new Date(n).getUTCDay()+6)%7, m=Math.ceil((7*DAY-d*DAY-n%DAY)/6e4), h=Math.floor(m/60); return h>=24?`${Math.floor(h/24)}d ${h%24}h`:h?`${h}h ${m%60}m`:m+'m' };
 async function boardSheet(tab){
-  tab=typeof tab==='string'?tab:live()?'day':'mine'; const mine=D.history.slice(-30).reverse();
-  sheet(`<h2>Scores</h2>${live()?`<div class="tabs" role="tablist">${Object.entries(TABS).map(([k,n])=>`<button role="tab" aria-selected="${k===tab}" data-do="tab" data-k="${k}">${n}</button>`).join('')}</div>`:''}<div id="lb" style="min-height:180px">${tab!=='mine'?'<p class="dim">Loading&hellip;</p>':chips([['Best daily',D.bestPoints?num(D.bestPoints):'None'],['Best Tour',D.bestTour?num(D.bestTour):'None'],['Most holes',D.bestHoles]])+(mine.length?`<ol class="board plain">${mine.map(h=>`<li><b>#${h.n}</b><span>${new Date(h.key+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span><span>${h.rank||overUnder(h.par)}</span><b>${num(h.points)}</b></li>`).join('')}</ol>`:'<p class="dim">Finish a daily and it shows up here.</p>')}</div><button class="text" data-do="tricks">Trick shots: ${Object.keys(D.tricks).length} of ${Object.keys(TRICKS).length}</button>${CLOSE}`);
-  if(tab==='mine') return; const still=()=>$('lb')&&$('sheet').querySelector(`[data-k="${tab}"][aria-selected=true]`);
-  try{ const a=await (tab==='day'||tab==='week'?Net.boards[tab](today()):Net.boards[tab]()); if(still()) $('lb').innerHTML=(a.length?boardList(a,tab):`<p class="dim">${tab==='day'?'Nobody has posted a score today. Go first.':tab==='week'?'Nobody has played a daily this week. Go first.':'Nothing here yet. Be the first.'}</p>`)+(tab==='week'?`<p class="dim mid">Every daily from Monday adds up, so play every day. Resets in ${weekLeft()}.</p>`:'') }catch(e){ if(still()) $('lb').innerHTML='<p class="dim">Can\'t reach the scoreboard right now.</p>' }
+  tab=TABS[tab]?tab:live()?'day':'mine'; const mine=trioLog().slice(-30).reverse();
+  sheet(`<h2>Scores</h2>${live()?`<div class="tabs" role="tablist">${Object.entries(TABS).map(([k,n])=>`<button role="tab" aria-selected="${k===tab}" data-do="tab" data-k="${k}">${n}</button>`).join('')}</div>`:''}<div id="lb" style="min-height:180px">${tab!=='mine'?'<p class="dim">Loading&hellip;</p>':chips([['Best daily',trioBest()?tri(trioBest()):'None'],['Best Tour',D.bestTour?num(D.bestTour):'None'],['Most holes',D.bestHoles]])+(mine.length?`<ol class="board plain">${mine.map(([k,v])=>`<li><b>#${Pin.numberOf(k)}</b><span>${new Date(k+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span><span></span><b>${tri(v)}</b></li>`).join('')}</ol>`:'<p class="dim">Finish a daily and it shows up here.</p>')}</div><button class="text" data-do="tricks">Trick shots: ${Object.keys(D.tricks).length} of ${Object.keys(TRICKS).length}</button>${CLOSE}`);
+  if(tab==='mine') return; const still=()=>$('lb')&&$('sheet').querySelector(`[data-k="${tab}"][aria-selected=true]`), week=tab==='week';
+  try{ const a=tab==='tour'?await Net.boards.tour():await Pin.trioBoard(today(),week), any=tab==='tour'?a.length:a.top?.length; if(still()) $('lb').innerHTML=(any?tab==='tour'?boardList(a):trioTable(a,10,week):`<p class="dim">${tab==='day'?'Nobody has finished the daily today. Go first.':week?'Nobody has played a daily this week. Go first.':'Nothing here yet. Be the first.'}</p>`)+(week?`<p class="dim mid">Every daily from Monday adds up, so play every day. Resets in ${weekLeft()}.</p>`:'') }catch(e){ if(still()) $('lb').innerHTML='<p class="dim">Can\'t reach the scoreboard right now.</p>' }
 }
 
 /* ---------- Player counts: only whoever runs the game gets these ---------- */
@@ -876,7 +907,7 @@ function accountSheet(tab){
   sheet(`<h2>${up?'Sign up':'Welcome back'}</h2><div class="tabs" role="tablist"><button role="tab" aria-selected="${up}" data-do="account">Sign up</button><button role="tab" aria-selected="${!up}" data-do="login">Log in</button></div>
     <form class="form" data-form="${up?'signup':'login'}">${up?nameField():''}<label>Email<input id="email" type="email" autocomplete="email" required></label><label>Password<input id="pass" type="password" autocomplete="${up?'new-password':'current-password'}" minlength="8" maxlength="72" required></label>${up?`<span>Pick a face</span>${faces()}`:''}<p class="err" role="alert"></p><button class="go">${up?'Create my account':'Log in'}</button>${up?'<p class="fine">Free. Your progress on this device comes with you. You must be 13 or older. <a href="privacy.html" target="_blank" rel="noopener">What we store</a></p>':''}</form><button class="text" data-do="shut">Not now</button>`); showFace();
 }
-function profileSheet(){ const me=Net.me; sheet(`<div class="meet">${face(me.face)}<span><h2>${esc(me.name)}</h2><span class="dim">${esc(me.email||'')}</span></span></div>${chips([['Streak',streak()],['Dailies',D.played],['Best daily',num(D.bestPoints)],['Tour best',num(D.bestTour)]])}<p class="dim" style="margin:12px 0">Your progress saves to your account as you play.</p><div class="stack"><button class="go" data-do="shut">Done</button><div class="row even"><button class="alt" data-do="editme">Edit player</button><button class="alt" data-do="logout">Log out</button></div></div><button class="text" data-do="erase">Delete my account</button>`); const b=$('sheet').querySelector('[data-do=logout]'); Net.counts(1).then(a=>{ if(a&&b.isConnected) b.closest('.stack').insertAdjacentHTML('beforeend','<button class="alt" data-do="counts">Player counts</button>') }).catch(()=>{}) }
+function profileSheet(){ const me=Net.me; sheet(`<div class="meet">${face(me.face)}<span><h2>${esc(me.name)}</h2><span class="dim">${esc(me.email||'')}</span></span></div>${chips([['Streak',pinStreak()],['Best daily',trioBest()?tri(trioBest()):'None'],['Tour best',num(D.bestTour)]])}<p class="dim" style="margin:12px 0">Your progress saves to your account as you play.</p><div class="stack"><button class="go" data-do="shut">Done</button><div class="row even"><button class="alt" data-do="editme">Edit player</button><button class="alt" data-do="logout">Log out</button></div></div><button class="text" data-do="erase">Delete my account</button>`); const b=$('sheet').querySelector('[data-do=logout]'); Net.counts(1).then(a=>{ if(a&&b.isConnected) b.closest('.stack').insertAdjacentHTML('beforeend','<button class="alt" data-do="counts">Player counts</button>') }).catch(()=>{}) }
 const showFace=()=>$('sheet').querySelector('.faces [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'});
 document.addEventListener('submit',async e=>{
   const f=e.target.closest('[data-form]'); if(!f) return; e.preventDefault(); const kind=f.dataset.form; if(kind==='party') return knock(f,e.submitter); if(kind==='league'||kind==='lgjoin') return leagueForm(f,e.submitter); const err=f.querySelector('.err'), b=f.querySelector('.go'), label=b.textContent, v=id=>f.querySelector('#'+id)?.value.trim();
@@ -887,7 +918,7 @@ document.addEventListener('submit',async e=>{
     if(kind!=='profile') await sync(); else await post().catch(()=>{}); const fresh=Net.me.name; if(aside()); else if(S&&S.phase==='over'&&D[S.mode]) S=D[S.mode]; else if(S&&kind!=='profile') S=D[S.mode]||null; if(fresh) shut(); else accountSheet(); render(); if(fresh){ sfx.win(); toast(kind==='login'?'Welcome back':kind==='signup'?'You\'re in':'Saved',kind==='signup'?'Your progress is safe now.':'') }
   }catch(x){ if(Net.me&&!Net.me.name&&kind==='signup'){ await sync().catch(()=>{}); accountSheet(); render(); const n=$('sheet').querySelector('.err'); if(n) n.textContent=x.message; return } err.textContent=x.message; b.disabled=false; b.textContent=label }
 });
-function pauseSheet(){ if(S.mode==='pin') return sheet(`<h2>Closest to the pin</h2><p class="dim">One swing a day. Your first one is the one that counts.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Back</button><button class="alt" data-do="home">Main menu</button><div class="row even"><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>`); if(S.practice) return sheet(`<h2>Practice round</h2><p class="dim">Yesterday's holes. Nothing here counts.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>`); if(S.party) return sheet(`<h2>Party ${Party.code}</h2><p class="dim">The clock keeps running while this is open.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="invite">Copy invite</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div><button class="text" data-do="home">Leave the party</button>`); sheet(`<h2>${S.mode==='daily'?'Daily #'+S.plan.n:'The Tour'}</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
+function pauseSheet(){ if(flagged()) return sheet(`<h2>${S.mode==='pin'?'Closest to the pin':'The Daily'}</h2><p class="dim">${S.mode==='pin'?'One swing a day. Your first one is the one that counts.':'Three holes a day. Your round is saved after every shot.'}</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Back</button><button class="alt" data-do="home">Main menu</button><div class="row even"><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>`); if(S.party) return sheet(`<h2>Party ${Party.code}</h2><p class="dim">The clock keeps running while this is open.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="invite">Copy invite</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div><button class="text" data-do="home">Leave the party</button>`); sheet(`<h2>The Tour</h2><p class="dim">Your game is saved as you go.</p><div class="stack" style="margin:12px 0"><button class="go" data-do="shut">Keep playing</button><button class="alt" data-do="home">Main menu</button><div class="row three"><button class="alt" data-do="tricks">Tricks</button><button class="alt" data-do="help">Help</button><button class="alt" data-do="settings">Settings</button></div></div>${S.mode==='tour'&&S.phase!=='over'?'<button class="text" data-do="quit">Give up this Tour</button>':''}`) }
 
 /* ---------- Buttons ---------- */
 const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){undo=offerPending=null;picked=null}return ok};
@@ -895,7 +926,7 @@ const startTour=(h=0)=>{shut();S=R.newTour('tour3-'+Date.now()+'-'+rnd(1e6)+(h>0
 // Beat three courses and the next Heat opens. Each one adds a rule and keeps the ones below it
 const pickHeat=()=>D.heat>=1?sheet(`<h2>Pick your Heat</h2><p class="dim">Beat three courses to open the next one. Each Heat keeps every rule below it.</p><div class="stack">${[0,...R.HEAT.slice(0,D.heat).map((_,i)=>i+1)].reverse().map(h=>`<button class="deal thin heat" data-do="heatgo" data-h="${h}"><span class="round hot h${h}">${h||'0'}</span><span><b>${h?'Heat '+h:'No heat'}</b><span>${h?R.HEAT[h-1]+(h>1?', plus everything below.':'.'):'The regular Tour.'}</span></span></button>`).join('')}</div><button class="text" data-do="shut">Never mind</button>`):startTour(0);
 const DO={
-  daily(){ shut(); const k=today(), o=D.daily; if(o&&o.key!==k&&o.phase==='over'){ const h=D.history.find(h=>h.key===o.key); if(h&&!h.holes) h.holes=perHole(o) } S=fits(o)?.key===k?o:R.newDaily(k);go()}, yesterday:()=>yesterdaySheet(), practice(b){const k=b.dataset.k||yday();shut();S=b.dataset.k||fits(D.past)?.key!==k||D.past.phase==='over'?Object.assign(R.newDaily(k),{practice:true}):D.past;go()},
+  trio(){ shut(); trioStart() }, trioready(b){ trioReady(b.dataset.c) }, trionext(){ sfx.tap(); S.show=null; render() },
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(){shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else pickHeat()}, newtour:()=>pickHeat(), heatgo:b=>startTour(+b.dataset.h||0),
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
@@ -913,7 +944,7 @@ const DO={
   async invite(b){const t=`Play Stacked Bag with me right now\n${Net.address()}?party=${Party.code}`;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';toast('Copied','Paste it in your chat.')}catch(e){sheet(`<h2>Send them this</h2><textarea id="copytext" readonly aria-label="Party link">${esc(t)}</textarea>${CLOSE}`);$('copytext').select()}},
   buy(){ if(!Net.me?.name) return accountSheet(); location.href=SITE.pass+(SITE.pass.includes('?')?'&':'?')+'client_reference_id='+Net.me.id },
   backup(b){ if(busy) return; if(!b.dataset.sure){ b.dataset.sure=1; b.innerHTML='Tap again: that\'s 1 stroke'; return sfx.tap() } if(!R.backUp(S)) return; const n=R.toFlag(S); S.msg=['Backed up',`${n} yards left from the fairway. That cost a stroke.`]; toast('Backed up','One stroke, clean lie.'); sfx.ok(); if(S.party) Party.shout('shot',{k:'back',x:n}); save(); playing() },
-  next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);if(S.phase==='over'&&!S.practice)finishDaily();go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
+  next(){if(S.party){S.wait=true;return go()}S.counted=false;S.teed=false;R.nextDaily(S);go()}, claim(){S.counted=false;S.teed=false;act({t:'claim'});go()},
   hire(b){const id=b.dataset.who;if(S.crew.length>=TOUR.maxCrew){offerPending=id;render();return}act({t:'hire',id});sfx.ok();go()},
   fire(b){const id=offerPending;if(act({t:S.phase==='shop'?'buycrew':'hire',id,fire:b.dataset.who}))sfx.ok();offerPending=null;go()}, unpend(){offerPending=null;render()}, skip(){act({t:'skip'});go()}, leave(){act({t:'leave'});go()},
   sell(b){if(act({t:'sell',id:b.dataset.who}))sfx.coin();shut();go()},
@@ -937,7 +968,6 @@ const DO={
 };
 const stay=()=>{ const t=panel.scrollTop; go(); panel.scrollTop=t };      // redraw without jumping back to the top
 function leave(){ if(Party.code) goHome(); Object.assign(D,blank(),{owner:null}); cloudLast=''; S=null; keep(); shut(); render() }
-function finishDaily(){ D.bestPoints=Math.max(D.bestPoints,S.points); const t=R.toPar(S); if(D.bestDaily===null||t<D.bestDaily) D.bestDaily=t; D.history=D.history.filter(h=>h.key!==S.key); D.history.push({key:S.key,n:S.plan.n,par:t,points:S.points,rank:R.rankOf(S.points,house(S.key)),holes:perHole(S)}); if(D.lastDone!==S.key){ D.streak=D.lastDone===dayBefore(S.key)?D.streak+1:1; D.lastDone=S.key; D.played++ } }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(e.target.id==='sheet') return shut(); if(!b||b.disabled) return;
   if(b.id==='left'||b.id==='right'){ if(!busy){ S.aim=Math.max(-20,Math.min(20,S.aim+(b.id==='left'?-10:10))); sfx.tap(); update() } return } if(b.id==='hit'){ if(!tossing) return hit(); if(!busy){ tossing=false; S.sel=firstClub(); sfx.drop(); update() } return } if(b.id==='swap'){ if(busy) return; if(!tossing){ tossing=true; peeked=null; S.sel=[]; sfx.tap(); update() } else if(R.swap(S,[...S.sel])){sfx.deal(3);save();playing()} return }
@@ -960,13 +990,13 @@ Net.init(()=>{leave()}).then(async()=>{ if(!live()) return; if(Net.me){ await sy
 
 /* ---------- Start ---------- */
 const hot=window.claude?.hot; hot?.snapshot?.(()=>({v:4,S}));
-// Everyone starts on the menu. A pin challenge goes straight to the hole, a party link to the party
-let pinLink=false, lgAsk='';
+// Everyone starts on the menu. A pin or daily challenge goes straight to the hole, a party link to the party
+let pinLink=false, trioLink=false, lgAsk='';
 (()=>{ const q=new URLSearchParams(location.search); if(!q.has('league')) return; lgAsk=Pin.leagueCode(q.get('league')); if(!pinRec(today())) pinLink=true; q.delete('league'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
-(()=>{ const q=new URLSearchParams(location.search), r=q.get('r'); if(!q.has('r')) return; const fresh=!D.played&&!D.history.length&&!Object.keys(D.pins||{}).length&&!D.tour&&!D.daily&&!D.bestHoles;
+(()=>{ const q=new URLSearchParams(location.search), r=q.get('r'); if(!q.has('r')) return; const fresh=!D.played&&!D.history.length&&!Object.keys({...D.pins,...D.trios}).length&&!D.tour&&!D.daily&&!D.bestHoles;
   if(/^[a-z0-9]{8}$/.test(r||'')&&r!==localStorage.getItem(REF)&&fresh&&!D.from){ D.from=r; keep() } q.delete('r'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
-(()=>{ const q=new URLSearchParams(location.search), v=q.get('vs'); if(!v) return; const [n,p,w]=v.split('.'), pin=n[0]==='p', k=+n.slice(pin); if(k>0&&+p>=0){ D.vs={n:pin?'p'+k:k,p:pin?+p/100:+p,name:tag(decodeURIComponent(w||''))||'Your friend'}; pinLink=pin; keep(); setTimeout(()=>toast(`${D.vs.name} challenged you`,pin?`${D.vs.p.toFixed(2)} on Pin #${k}. Beat it.`:`${num(+p)} points on Daily #${n}. Beat it.`,'',3200),1200) } q.delete('vs'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
-const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&pinLink) pinStart(); else render(); if(lgAsk){ leagueLink(lgAsk); lgAsk='' } };   // everyone else picks from the menu
+(()=>{ const q=new URLSearchParams(location.search), v=q.get('vs'); if(!v) return; const [n,p,w]=v.split('.'), at=n[0], k=+n.slice(1); if('pt'.includes(at)&&k>0&&+p>=0){ D.vs={n:at+k,p:+p/100,name:tag(decodeURIComponent(w||''))||'Your friend'}; pinLink=at==='p'; trioLink=at==='t'; keep(); setTimeout(()=>toast(`${D.vs.name} challenged you`,`${D.vs.p.toFixed(2)} on ${pinLink?'Pin':'Daily'} #${k}. Beat it.`,'',3200),1200) } q.delete('vs'); history.replaceState(null,'',location.pathname+(q.size?'?'+q:'')) })();
+const boot=d=>{ if(d?.v===4&&fits(d.S)) S=d.S; if(!S&&pinLink) pinStart(); else if(!S&&trioLink) trioStart(); else render(); if(lgAsk){ leagueLink(lgAsk); lgAsk='' } };   // everyone else picks from the menu
 hot?.ready?hot.ready(boot):boot(hot?.data);
-if(window.__still||window.__test) window.game={R,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext,rollDice,yesterdaySheet,Count,countSheet};
+if(window.__still||window.__test) window.game={R,Trio,stage,get S(){return S},set S(v){S=v},D,render,sheets:{helpSheet,settingsSheet,boardSheet,bagSheet,trickSheet,caddieSheet},shoot,chain,toast,shout,Net,Portal,Party,today,untilNext,rollDice,Count,countSheet};
 if(!flatNow) want3D();

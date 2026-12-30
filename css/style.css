@@ -303,3 +303,16 @@ body.pinui .pinlead{font-size:14px;color:var(--fdim);margin:-2px 0 6px;min-heigh
 body.pinui #toast.shout b{font-weight:800}body.pinui #toast.near b{color:#ffd46b}
 body.pinui{background:#0b1d15}
 body.pinui #toast.shout{top:25%}
+
+/* The daily: three holes, closest to the pin */
+.triface{grid-auto-flow:column;place-content:center;gap:3px}.triface i{font:normal 400 18px/1 "Lilita One";color:var(--ink)}
+#pinstats:has(>.pinboard)+.row{margin-top:10px}
+.tri{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tri.big{margin:10px 0 8px}
+.tri li{background:#ffffff0d;border-radius:12px;padding:7px 10px 8px;min-width:0}.tri li.on{background:#ffd46b26;box-shadow:inset 0 0 0 1px #ffd46b66}
+.tri span{display:block;font:700 11px/1.2 var(--fsans,sans-serif);letter-spacing:.07em;text-transform:uppercase;color:var(--fdim,#ffffffa8)}.tri b{display:block;font-size:18px;line-height:22px;font-variant-numeric:tabular-nums;color:#fff}
+.tri em{display:block;font:600 12.5px/1.25 var(--fsans,sans-serif);font-style:normal;color:var(--facc,#ffd46b);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tri .balls{display:flex;gap:5px;align-items:center;height:22px}
+.balls i{width:10px;height:10px;border-radius:50%;background:#fff}.balls i.x{background:none;box-shadow:inset 0 0 0 1.5px #ffffff55}
+.tripick{gap:8px}body.pinui #panel .tripick button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:10px 6px 11px;min-height:78px;touch-action:manipulation}.tripick b{font-size:21px;line-height:1.15}
+.tripick span{font:600 13px/1.3 var(--fsans,sans-serif);opacity:.82}.tritip{margin:0 0 8px}
+.pinboard li small{margin-left:6px;font-weight:600;font-size:12px;color:var(--fdim,#ffffffa8)}
+.home .three{margin-top:12px}
