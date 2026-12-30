@@ -302,3 +302,4 @@ body.pinui .pinlead{font-size:14px;color:var(--fdim);margin:-2px 0 6px;min-heigh
 @media (prefers-reduced-motion:reduce){#pinread,#pinread.fin,.fbig.landed{animation:none;transition:none}}
 body.pinui #toast.shout b{font-weight:800}body.pinui #toast.near b{color:#ffd46b}
 body.pinui{background:#0b1d15}
+body.pinui #toast.shout{top:25%}

@@ -485,11 +485,11 @@ async function pinSwing(){
   const run=Pin.runOut(H,r), read=pinRead(), close=r.ft<10; if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed); let foot=99;
   await stage.flyPin(r.at,run,r.carry,{ft:r.ft,onHop:sfx.hop,onRing:i=>{ sfx.ring(i); read.lit(i); navigator.vibrate?.(14) },
     onFt:(d,down)=>{ read.show(d); if(down&&d<15&&Math.floor(d)!==foot){ foot=Math.floor(d); if(!calm) sfx.near(1-d/15) } },   // down on the green it ticks once a foot, slowing as the ball does
-    onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,.55); navigator.vibrate?.(close?25:12) } }});
-  if(r.score===100){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',2); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
-  else { read.set(pinLabel(r),close); if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!','','shout near',1800); navigator.vibrate?.([30,30,30]) } else if(close){ sfx.pure(); stage.burst(r.at,'win',26,.7); toast('Close!','','shout near',1500) } else if(r.ft<20&&!r.wet){ sfx.ok(); toast('Nice shot','','',1300) } }
-  await wait(calm?0:close?500:250); stage.holeCam(); stage.zoomTo=1;
-  Count.hole(); await wait(calm?0:close?1100:850); read.gone(); stage.ringsOff(); busy=false; panel.classList.remove('away'); S.fresh=1; render();
+    onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40,.35); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26,.3) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,.2); navigator.vibrate?.(close?25:12) } }});
+  if(r.score===100){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120,.32); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',.8); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
+  else { read.set(pinLabel(r),close); if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60,.28); toast('Stuck it!','','shout near',1800); navigator.vibrate?.([30,30,30]) } else if(close){ sfx.pure(); stage.burst(r.at,'win',26,.25); toast('Close!','','shout near',1500) } else if(r.ft<20&&!r.wet){ sfx.ok(); toast('Nice shot','','',1300) } }
+  await wait(calm?0:close?500:250); stage.pinCam(r.at);
+  Count.hole(); await wait(calm?0:close?1100:850); read.gone(); busy=false; panel.classList.remove('away'); S.fresh=1; render();
 }
 // The live distance at the bottom of the screen while the ball is up, where the panel was
 function pinRead(){ const el=$('pinread'); let was=''; el.className='on'; el.innerHTML='<b></b><span>to the pin</span>'; const b=el.firstChild, put=t=>{ if(t!==was) b.textContent=was=t };
@@ -501,7 +501,7 @@ function runUp(el,to){ if(calm||!el||to<=0) return; const num=el.firstChild, ms=
 function pinResult(){
   if(flatNow) return flatResult();
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n);
-  stage.holeCam(); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!m.zone||(m.zone!=='water'&&m.zone!=='out'&&m.score<100); const b=stage.at(m.at); b.y+=.17; stage.ball.position.copy(b) }
+  const gone=m.zone==='water'||m.zone==='out'; stage.ringsShow(gone?999:m.ft); stage.pinCam(m.at); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!gone&&m.score<100; stage.restBall(m.at) }
   const vs=v?m.score>=v.p?`<p class="mid">You beat ${esc(v.name)} by <b>${(m.score-v.p).toFixed(2)}</b>.</p>`:`<p class="mid">${esc(v.name)} wins by <b>${(v.p-m.score).toFixed(2)}</b>.</p>`:'';
   put('',`<div class="fres"><p class="fbig">${m.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(m)}${m.score===100?' · hole in one!':''}</p></div>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>${pinHooks(k,m)}
     <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="home">Main menu</button></div><p class="dim mid ftmrw">Tomorrow: ${tomorrowOf(k)} · new pin in ${untilNext()}</p>`);
