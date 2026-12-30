@@ -54,3 +54,19 @@ assert.equal(C.doorOf('?from=Reddit'), 'reddit'); assert.equal(C.doorOf('?from=h
 assert.equal(C.doorOf('', 'https://old.reddit.com/r/WebGames/'), 'reddit'); assert.equal(C.doorOf('', 'https://t.co/abc'), 'x');
 assert.equal(C.doorOf('', 'https://notreddit.com/'), 'site'); assert.equal(C.doorOf('', ''), 'site'); assert.equal(C.doorOf(), 'site');
 console.log('visitor tags ok');
+
+// Pin streaks: one missed day is covered by a mulligan, two in a row aren't until you've earned another
+const P = await import('../js/pin.js'), D1 = Date.parse('2026-12-01'), on = (...n) => n.map(i => new Date(D1 + i * 864e5).toISOString().slice(0, 10)), run = (d, t) => P.streakOf(on(...d), on(t)[0]);
+assert.deepEqual(run([], 5), { n: 0, left: 1, saved: false }); assert.deepEqual(run([0, 1, 2], 2), { n: 3, left: 1, saved: false }); assert.deepEqual(run([0, 1, 2], 3), { n: 3, left: 1, saved: false });
+assert.deepEqual(run([0, 1, 2], 4), { n: 3, left: 0, saved: true }); assert.equal(run([0, 1, 2], 5).n, 0); assert.deepEqual(run([0, 1, 3], 3), { n: 3, left: 0, saved: false }); assert.equal(run([0, 1, 3, 5], 5).n, 1);
+assert.deepEqual(run([0, 1, 2, 3, 4, 5, 6], 6), { n: 7, left: 2, saved: false }); assert.deepEqual(run([0, 1, 2, 3, 4, 5, 6], 9), { n: 7, left: 0, saved: true });
+const ball = ft => ({ ft }); assert.deepEqual(P.lastSay({ n: 3, beat: 2, balls: [ball(9), ball(20)] }, 4), { won: true }); assert.deepEqual(P.lastSay({ n: 3, beat: 0, balls: [ball(9), ball(20)] }, 30), { place: 3 });
+assert.deepEqual(P.lastSay({ n: 2, balls: [ball(9), ball(20)] }, null), {}); assert.equal(P.lastSay({ n: 1, balls: [ball(999)] }, null), null); assert.equal(P.lastSay({ n: 1, beat: 0, balls: [] }, 4), null);
+console.log('pin streaks and yesterday ok');
+
+// The pin's hops and roll: they never touch trouble, never roll over the cup, and only change what you see
+{ const n = { back: 0, run: 0, plug: 0 }; for (let i = 0; i < 40; i++) { const H = P.holeOf(new Date(Date.parse('2026-12-26') + i * 864e5).toISOString().slice(0, 10));
+  for (let p = -.3; p <= .3; p += .04) for (let d = -.3; d <= .3; d += .04) { const r = P.shot(H, p * p * p * 9, d * d * d * 9), was = JSON.stringify(r), o = P.runOut(H, r); assert.equal(JSON.stringify(r), was); n[o.plug ? 'plug' : o.back ? 'back' : 'run']++;
+    if (o.plug) { assert.deepEqual(o.land, r.at); continue } if (r.score === 100) continue;
+    for (let k = 0; k <= 1; k += .05) { const q = o.land.map((v, j) => v + (r.at[j] - v) * k); assert(['green', 'hole', 'fairway', 'rough'].includes(R.zoneAt(H, ...q)), 'rolls through trouble'); assert(Math.hypot(q[0] - H.pin, q[1] - H.ps) * 3 > Math.min(r.ft, 1) - .01, 'rolls over the cup') } } }
+  assert(n.back > 50 && n.run > 500 && n.plug > 50); console.log(`pin landings ok: ${n.run} run on, ${n.back} spin back, ${n.plug} stop dead`) }

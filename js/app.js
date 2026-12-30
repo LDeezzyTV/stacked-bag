@@ -462,9 +462,9 @@ function pinScreen(){
   if(m) return pinResult();
   stage.overCam(); stage.hideAim(); stage.hold(CARDS.iron7.art);
   const lane=(id,name,a,b)=>`<div class="lane" id="${id}"><b>${name}</b><div class="bar"><i class="zones" style="--c:50%;--p:2.5%"></i><i class="needle"></i></div><div class="ends"><span>${a}</span><span>${b}</span></div></div>`;
-  const run=pinStreak();
-  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> Swing today to keep it.`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><p class="mid pinlead" id="pinlead"></p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
-  pinLead(k);
+  const {n:run,saved}=pinRun();
+  put('',`<p class="mid pinsay">${v?`<b class="beat">${esc(v.name)} scored ${v.p.toFixed(2)}. Beat it.</b>`:run?`<b class="beat">${run}-day streak.</b> ${saved?'A mulligan saved it. Swing today.':'Swing today to keep it.'}`:'<b>One swing a day.</b> Closest to the pin wins.'}</p><p class="mid pinlead" id="pinlast"></p><p class="mid pinlead" id="pinlead"></p><ol class="pinhow"><li><b>Tap</b> to stop the first needle in the middle for distance.</li><li><b>Tap again</b> for direction. 100 is a hole in one.</li></ol><div id="meter">${lane('m0','Distance','Short','Long')}${lane('m1','Direction','Left','Right')}</div><button class="go swingnow" id="swing" data-do="pinready" style="width:100%">I'm ready</button>${touch?'':'<p class="dim mid keys">Click anywhere or press Space to tap.</p>'}`);
+  pinLead(k); pinLast(k);
   const key=e=>{ if(!$('swing')?.dataset.do){ removeEventListener('keydown',key); return } if(!e.repeat&&(e.code==='Space'||e.code==='Enter')&&$('sheet').hidden){ e.preventDefault(); removeEventListener('keydown',key); pinReady() } }; addEventListener('keydown',key);
 }
 // The needle starts only once you say so
@@ -484,9 +484,9 @@ async function pinSwing(){
   D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; logPin(k,r.score); keep(); Count.step('start');
   if(flatNow){ busy=true; await flatFly(r); Count.hole(); busy=false; if(S?.mode!=='pin') return; S.fresh=1; return render() }
   busy=true; stage.hideAim(); panel.classList.add('away'); fit(); setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(.6); sfx.hit(.6); stage.burst([0,0],'grass',8);
-  await stage.flyBall([0,0],r.at,r.carry,{slow:r.ft<6});
-  if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(r.at,'grass',12) }
-  stage.holeCam(); await wait(calm?0:500);
+  const run=Pin.runOut(H,r);
+  await stage.flyPin(r.at,run,r.carry,{close:r.ft<8,onHop:sfx.hop,onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(run.land,'grass',7) } }});
+  await wait(calm?0:350); stage.holeCam(); await wait(calm?0:450);
   if(r.score===100){ await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
   else if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!',Pin.feet(r.ft),'shout t4',1800); navigator.vibrate?.([30,30,30]) } else if(r.ft<10){ sfx.pure(); toast('Close!',Pin.feet(r.ft),'shout t2',1400) }
   Count.hole(); await wait(calm?0:900); busy=false; panel.classList.remove('away'); render();
@@ -512,8 +512,9 @@ async function pinLoad(){
 /* ---------- The flat pin (preview) ---------- */
 // Every pin you've hit, newest last, so we can show your streak, your best and your last week
 const pinLog=()=>D.pinLog??=Object.entries(D.pins||{}).map(([d,m])=>[d,m.score]).sort();
-function logPin(k,score){ D.pinLog=[...pinLog().filter(x=>x[0]!==k),[k,score]].slice(-60) }
-function pinStreak(){ const days=new Set(pinLog().map(x=>x[0])); let k=today(), n=0; if(!days.has(k)) k=dayBefore(k); while(days.has(k)){ n++; k=dayBefore(k) } return n }
+function logPin(k,score){ D.pinLog=[...pinLog().filter(x=>x[0]!==k),[k,score]].slice(-200) }
+// A streak counts the days you played. Mulligans cover missed days: you start with one, earn one for every 7 days in a row, and hold two at most
+const pinRun=()=>Pin.streakOf(pinLog().map(x=>x[0]),today()), pinStreak=()=>pinRun().n;
 const pinLabel=m=>m.zone==='water'?'In the drink':m.zone==='out'?'Out of bounds':Pin.feet(m.ft);
 function flatPin(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), T=Flat.themeOf(H), len=Math.round(Math.hypot(H.pin,H.ps)), run=pinStreak();
@@ -536,8 +537,8 @@ async function flatFly(r){
 }
 // Your score, how you rank, your streak and a peek at tomorrow
 // Your streak, your best and your last 7 days, and what tomorrow's course is
-function pinHooks(k,m){ const run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score), week=Array.from({length:7},(_,i)=>{ const t=Date.parse(k)-(6-i)*DAY, d=keyOf(t), x=log.find(e=>e[0]===d); return `<span class="${d===k?'t':''} ${x?'':'x'}"><s><i style="height:${x?Math.max(10,x[1]):0}%"></i></s><em>${'SMTWTFS'[new Date(t).getUTCDay()]}</em></span>` }).join('');
-  return `<div class="frow"><span>${run>1?`<b class="beat">${run}-day streak</b>`:'<b>Day 1</b> of your streak'}<br><span class="dim">Best ${best.toFixed(2)}</span></span><span class="fspark wk" aria-label="Your last 7 pins">${week}</span></div>` }
+function pinHooks(k,m){ const {n:run,left}=pinRun(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score), week=Array.from({length:7},(_,i)=>{ const t=Date.parse(k)-(6-i)*DAY, d=keyOf(t), x=log.find(e=>e[0]===d); return `<span class="${d===k?'t':''} ${x?'':'x'}"><s><i style="height:${x?Math.max(10,x[1]):0}%"></i></s><em>${'SMTWTFS'[new Date(t).getUTCDay()]}</em></span>` }).join('');
+  return `<div class="frow"><span>${run>1?`<b class="beat">${run}-day streak</b>`:'<b>Day 1</b> of your streak'}<br><span class="dim">Best ${best.toFixed(2)} · ${left?`${left} ${left>1?'mulligans':'mulligan'} left`:'No mulligans left'}</span></span><span class="fspark wk" aria-label="Your last 7 pins">${week}</span></div>` }
 const tomorrowOf=k=>`<b>${WORLDS[Pin.landOf(keyOf(Date.parse(k)+DAY))].name}</b>`;
 function flatResult(){
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n), wet=m.zone==='water'||m.zone==='out', run=pinStreak(), log=pinLog(), best=Math.max(...log.map(x=>x[1]),m.score);
@@ -557,7 +558,12 @@ function pinTryCard(){
   if(!fresh) Flat.place(r.at,wet); Flat.zoom(r.at,{ms:fresh&&!calm?700:0,label:pinLabel(r)});
 }
 // Today's leader on the pin screen, so you know what you're aiming at
-function pinLead(k){ if(!live()) return; Pin.stats(k).then(st=>{ const el=$('pinlead'), b=st?.balls?.[0]; if(!el||S?.key!==k) return; el.innerHTML=b&&b.ft<999?`Leader: <b>${esc(b.name||'a guest')}</b>, ${Pin.feet(b.ft)} from the cup`:"No one's on the green yet today. Be the first."; fit() }).catch(()=>{}) }
+function pinLead(k){ if(!live()) return; Pin.stats(k).then(st=>{ const el=$('pinlead'), b=st?.balls?.[0]; if(!el||S?.key!==k) return; el.innerHTML=b&&b.ft<999?`Today's leader: <b>${esc(b.name||'a guest')}</b>, ${Pin.feet(b.ft)}`:"No one's on the green yet today. Be the first."; fit() }).catch(()=>{}) }
+// How yesterday's pin finished: who won it, and where you came if you played
+const nth=n=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th');
+function pinLast(k){ if(!live()) return; const y=dayBefore(k), m=pinRec(y); Pin.stats(y).then(st=>{ const el=$('pinlast'), b=st?.balls?.[0]; if(!el||S?.key!==k||!st.n) return;
+  const say=Pin.lastSay(st,m&&m.sent?m.ft:null); if(!say) return; const who=b?`<b>${esc(b.name||'A guest')}</b>`:'';
+  el.innerHTML=say.won?`<b class="beat">You won yesterday's pin</b> from ${Pin.feet(m.ft)}.`:say.place?`Yesterday: <b>${nth(say.place)} of ${num(st.n)}</b>. ${who} won, ${Pin.feet(b.ft)}`:`${who} won yesterday from ${Pin.feet(b.ft)}.`; fit() }).catch(()=>{}) }
 // Today's top 5 with how far each ball finished from the cup. If you're not in it, you're added at the bottom with your place
 function pinBoard(st,m){ const all=[...(st.balls||[]),{me:1,ft:m.ft}].sort((a,b)=>a.ft-b.ft), i=all.findIndex(r=>r.me), top=i<5?all.slice(0,5):[...all.slice(0,4),all[i]], place=r=>r.me&&i>=5?Math.max(i+1,st.n-st.beat):all.indexOf(r)+1;
   return `<p class="pinboardh">Today's leaderboard</p><ol class="pinboard">${top.map(r=>`<li class="${r.me?'me':''}"><span>${place(r)}</span><b>${r.me?'You':esc(r.name||'Guest')}</b><em>${r.me?pinLabel(m):r.ft>=999?'Missed':Pin.feet(r.ft)}</em></li>`).join('')}</ol>` }

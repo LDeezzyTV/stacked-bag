@@ -26,6 +26,16 @@ export function shot(H,p,d){
   const zone=R.zoneAt(H,...at), wet=zone==='water'||zone==='out', ft=wet?999:Math.min(2998,Math.hypot(at[0]-cup[0],at[1]-cup[1])*3);
   return {at,zone,wet,ft:Math.round(ft*100)/100,carry:Math.hypot(...at),score:wet?0:scoreOf(ft)};
 }
+// Where the ball first comes down, so it can hop and roll to exactly where shot() says it finished. Only for show: the score never changes.
+// Sand, water and out of bounds stop it dead. back means it lands past its spot and spins back. The run never crosses trouble, and never rolls over the cup
+export function runOut(H,r){
+  const dead={land:r.at,back:false,plug:true}, dry=z=>['green','hole','fairway','rough'].includes(z), putt=z=>z==='green'||z==='hole'; if(r.wet||!dry(r.zone)) return dead;
+  const len=Math.hypot(...r.at), uy=r.at[0]/len, us=r.at[1]/len, dy=r.at[0]-H.pin, ds=r.at[1]-H.ps, past=dy*uy+ds*us, off=Math.abs(dy*us-ds*uy)*3, over=past>0&&off<2&&r.score<100;
+  const spot=d=>[r.at[0]-uy*d,r.at[1]-us*d], safe=d=>{ for(let k=0;k<=1;k+=.1) if(!dry(R.zoneAt(H,...spot(d*k)))) return false; return true };
+  if(putt(r.zone)&&r.score<100&&(over||Math.floor(r.ft*100)%4===0)&&!(past<0&&off<2)) for(const d of [4,3,2,1.2]) if(putt(R.zoneAt(H,...spot(-d)))&&safe(-d)) return {land:spot(-d),back:true,plug:false};
+  for(let d=over?Math.min(6,past-.4):r.zone==='rough'?3:r.zone==='fairway'?9:6.5;d>.3;d*=.7) if(safe(d)) return {land:spot(d),back:false,plug:false};
+  return dead;
+}
 // This browser's id. Random, and it only says "the same browser as yesterday"
 const sid=()=>{ let s=localStorage.getItem('stackedbag.sid'); if(!s){ s=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''); localStorage.setItem('stackedbag.sid',s) } return s };
 const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify(body)}); if(!r.ok){ const t=await r.text().catch(()=>''); throw new Error(/wrong day/.test(t)?'That pin has closed':'Could not reach the scores') } return r.json() };
@@ -34,3 +44,9 @@ export const send=(key,r,name)=>rpc('pin_shot',{p_day:key,p_sid:sid(),p_ft:r.ft,
 export const stats=key=>rpc('pin_stats',{p_day:key,p_sid:sid()});
 // Bring friends: this browser came in on someone's link, and how many came in on yours
 export const credit=ref=>rpc('credit_friend',{p_ref:ref,p_friend:sid()}), friends=ref=>rpc('friend_count',{p_ref:ref});
+// Your streak on a given day, from the days you played. n is days played in a row, left is mulligans left, saved says one is covering the days since your last swing
+export function streakOf(days,now){ const num=d=>Math.round(Date.parse(d)/DAY), t=num(now); let n=0, left=1, prev=null;
+  for(const d of [...new Set(days)].map(num).filter(d=>d<=t).sort((a,b)=>a-b)){ const gap=prev===null?0:d-prev-1; if(gap>left) n=0; else left-=gap; n++; if(n%7===0) left=Math.min(2,left+1); prev=d }
+  const gap=prev===null?0:Math.max(0,t-prev-1); return gap>left?{n:0,left,saved:false}:{n,left:left-gap,saved:gap>0&&n>0} }
+// How a finished day went for you. ft is your distance, or null if you didn't play. Nothing to say if nobody hit dry land
+export function lastSay(st,ft){ const b=st.balls?.[0], dry=b&&b.ft<999; if(ft!=null&&ft<999&&(!b||ft<=b.ft)) return st.n>1?{won:true}:null; if(!dry) return null; return ft==null?{}:{place:st.n-st.beat} }
