@@ -180,7 +180,7 @@ export class Stage{
   // px = how much of the bottom the cards take up, solid = how much of that you can't see through
   setInset(px,solid=0){ this.solid=solid; if(Math.abs(px-this.inset)<2) return; this.insetAt=performance.now(); this.inset=px; this.frameView() }
   frameView(){ const free=Math.max(160,this.h-this.inset), a=this.w/this.h; let t=Math.tan(23.5*Math.PI/180)*this.h/free; const half=t*a; if(half<.44) t*=.44/half; this.cam.fov=2*Math.atan(t)*180/Math.PI; this.cam.aspect=a; this.cam.setViewOffset(this.w,this.h,0,(this.h-free)/2,this.w,this.h); this.cam.updateProjectionMatrix(); const px=this.h*this.r.getPixelRatio()/(2*t); this.fall.material.uniforms.px.value=this.float.material.uniforms.px.value=px }
-  setLevel(v){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.shadowMap.enabled=v>0; this.sun.shadow.mapSize.setScalar(v>1?2048:1536); this.sun.shadow.map?.dispose(); this.sun.shadow.map=null; this.comp?.dispose(); this.post(); this.nature(); this.s.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)}); this.resize(); if(this.H) this.setHole(this.H) }
+  setLevel(v,build=true){ if(v===this.level) return; this.level=v; this.low=v===0; this.r.shadowMap.enabled=v>0; this.sun.shadow.mapSize.setScalar(v>1?2048:1536); this.sun.shadow.map?.dispose(); this.sun.shadow.map=null; this.comp?.dispose(); this.post(); this.nature(); this.s.traverse(o=>{if(o.material)[].concat(o.material).forEach(m=>m.needsUpdate=true)}); this.resize(); if(this.H&&build) this.setHole(this.H) }
 
   /* ---------- Where things are ---------- */
   cx(y){ const H=this.H; return H.bend*Math.min(8,H.pin*K*.07)*Math.sin(clamp(y/H.pin,-.1,1.25)*2.4) }
@@ -207,7 +207,7 @@ export class Stage{
   // pause: pass a function to wait on between steps, so a loading screen can keep moving. A newer hole takes over from one still being built
   setHole(H,pause){
     const job=this.job=(this.job||0)+1; this.building=!!pause; this.H=H; this.zoomTo=1; this.snug=0; this.rest=null; this.grid=null; this.ringsHide(); if(this.trace) this.trace.visible=this.glow.visible=false; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
-    bgone(this.course); bgone(this.back); this.zones=[]; this.waters=[];
+    bgone(this.course); bgone(this.back); this.zones=[]; this.waters=[]; this.path=null;
     const base=y=>(noise(-y*K*.035,7)-.5)*1.1-(noise(0,7)-.5)*1.1;
     const zone=(t,a,b,w,c=0)=>{ const m=(a+b)/2; this.zones.push({t,a,b,x:this.cx(m)+c*K,z:-m*K,l:Math.max(1.1,(b-a)*K/2+.35),w,y:base(m)}) };
     zone('green',H.green[0],H.green[1],H.gw*K,H.gs); H.haz.forEach(h=>zone(h.t,h.a,h.b,h.w*K,h.c));
@@ -286,10 +286,14 @@ export class Stage{
   }
   // Each kind of tree comes as plain, detailed, and shadow only
   kits(name){ const key=name+this.level; return (this.kitBox??={})[key]??=(()=>{ const deco=k=>({leaf:grade(merge(k.leaf),k.shiny?.8:.46,1.2,k.shiny?.05:.2),wood:grade(merge(k.wood),k.own?.86:.6,1.1,.12)}), fine=this.low?[]:TREES[name]([0,2,4][this.level]), flat=this.low?[]:TREES[name](-1); return TREES[name]().map((k,i)=>({...k,lo:deco(k),hi:fine[i]&&deco(fine[i]),sh:flat[i]&&merge([...flat[i].leaf,...flat[i].wood])})) })() }
-  // Hide the trees between the camera and the ball
-  thin(p){
-    const fx=Math.sin(this.head), fz=-Math.cos(this.head); for(const w of this.woods||[]) w.hide=w.at.map(([x,z])=>{ const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); return on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16 }); this.seen=null
+  // Hide the trees between the camera and the ball. path = where the camera comes in at the end of a flight: those trees go as the ball is hit, while
+  // they're far away, and stay gone for the next shot, so nothing pops in or out up close
+  thin(p,path){
+    const was=this.path, keep=!!path; if(!path&&was&&was.to.distanceToSquared(p)<1) path=was; this.path=path||null; const h=keep?this.facing(p):this.head, fx=Math.sin(h), fz=-Math.cos(h);
+    const lens=(x,z)=>{ if(!path) return false; const {a,b}=path, dx=b.x-a.x, dz=b.z-a.z, t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)); return Math.hypot(a.x+dx*t-x,a.z+dz*t-z)<3.6 };
+    for(const w of this.woods||[]){ const old=w.hide; w.hide=w.at.map(([x,z],i)=>{ if(keep&&old?.[i]) return true; const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); return on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16||lens(x,z) }) } this.seen=null
   }
+  facing(p){ const f=this.at(this.hole); return f.distanceTo(p)<.6?0:Math.atan2(f.x-p.x,-(f.z-p.z)) }
   // Only draw the trees in view, with the detailed ones up close. Runs again once the camera has moved enough to matter
   pickTrees(){
     const c=this.cam.position, q=this.sun.target.position, n=this.seen; let fx=this.look.x-this.eye.x, fz=this.look.z-this.eye.z; const l=Math.hypot(fx,fz)||1; fx/=l; fz/=l;
@@ -359,12 +363,16 @@ export class Stage{
   cheer(ids,big=false){ for(const m of this.crewGroup.children) if(ids.includes(m.userData.id)) m.userData.hop=big?1.6:1 }
   // Put the ball, the golfer and the camera at y yards
   restBall(y){ this.rest=this.turf(y); this.ball.position.copy(this.rest) }
-  tee(y,{cut=false}={}){ this.snug=0; this.rest=null; this.ringsHide(); this.ballY=y; const p=this.at(y), f=this.at(this.hole); this.head=Math.atan2(f.x-p.x,-(f.z-p.z)); if(f.distanceTo(p)<.6) this.head=0; this.thin(p); this.ball.position.copy(p); this.ball.position.y+=.17; this.ball.visible=true; this.team.position.copy(p); this.team.rotation.y=-this.head; this.golfer.position.set(-1.62,0,0); this.golfer.userData.set(0); this.golfer.visible=true; this.seat(); this.trailPts=[]; if(this.trace) this.trace.visible=false; this.aimCam(cut) }
+  tee(y,{cut=false}={}){ this.snug=0; this.rest=null; this.ringsHide(); this.ballY=y; const p=this.at(y); this.head=this.facing(p); this.thin(p); this.ball.position.copy(p); this.ball.position.y+=.17; this.ball.visible=true; this.team.position.copy(p); this.team.rotation.y=-this.head; this.stance(); this.golfer.userData.set(0); this.golfer.visible=true; this.seat(); this.trailPts=[]; if(this.trace) this.trace.visible=false; this.aimCam(cut) }
   aimCam(cut){ const p=this.at(this.ballY), d=p.distanceTo(this.at(this.hole)), f=new T.Vector3(Math.sin(this.head),0,-Math.cos(this.head)), s=new T.Vector3(f.z,0,-f.x).negate(); this.eyeTo.copy(p).addScaledVector(f,-12.5).addScaledVector(s,1.1); this.eyeTo.y=p.y+7.6+Math.min(3.6,d*.025); this.eyeTo.y=Math.max(this.eyeTo.y,this.up(this.eyeTo.x,this.eyeTo.z)+2.4); this.lookTo.copy(p).addScaledVector(f,Math.min(15,Math.max(6,d*.3))).addScaledVector(s,-.3); this.lookTo.y=p.y+1.1; this.ease=3.2; this.follow=null; if(cut){this.eye.copy(this.eyeTo);this.look.copy(this.lookTo)} }
   heroCam(){ this.snug=0; this.ringsHide(); this.follow='hero'; this.ease=2 }
   overCam(){ this.snug=0; this.ringsHide(); this.follow='over'; this.ease=1.6 }
   /* The pin's close view: the ball and the cup both in frame, with everything on the green near its real size, so 20 feet looks like 20 feet */
   // Behind a ball that came down short of the green, looking on at the flag
+  // The golfer stands on the other side of the ball when the usual one is in the water
+  stance(){ this.team.updateMatrixWorld(); const v=new T.Vector3(), wet=s=>{ v.set(-1.62*s,0,0); this.team.localToWorld(v); return this.blocked(v.x,v.z,.3)||this.zones.some(q=>q.t==='water'&&((v.x-q.x)/(q.w+.2))**2+((v.z-q.z)/(q.l+.2))**2<1) }, s=wet(1)&&!wet(-1)?-1:1; this.golfer.position.set(-1.62*s,0,0); this.golfer.scale.x=s*Math.abs(this.golfer.scale.x) }
+  // Watching a ball leave the course, from over the fairway
+  edgeFrame(y){ const p=this.turf(y), z=p.z+14, c=this.cx(-z/K), eye=new T.Vector3(c+clamp(p.x-c,-1.5,1.5),0,z), g=this.base(p.z); eye.y=Math.max(g,this.up(eye.x,z))+5; return {eye,look:new T.Vector3(mix(this.cx(-p.z/K),p.x,.72),g+1.6,p.z-2)} }
   layFrame(y){ const p=this.turf(y), f=this.turf(this.hole).sub(p).setY(0).normalize(), eye=p.clone().addScaledVector(f,-7.5).add(new T.Vector3(-f.z*1.2,0,f.x*1.2)); eye.y=Math.max(p.y+3.4,this.up(eye.x,eye.z)+2); return {eye,look:p.addScaledVector(f,7).add(new T.Vector3(0,.6,0))} }
   layCam(y,ease=2){ const {eye,look}=this.layFrame(y); this.follow=null; this.snug=0; this.eyeTo.copy(eye); this.lookTo.copy(look); this.ease=ease }
   frame(y,far){ const p=this.turf(y), c=this.turf(this.hole), f=c.clone().sub(this.at(0)).setY(0).normalize(), s=new T.Vector3(-f.z,0,f.x), D=clamp(p.distanceTo(c)*(far?1.5:1.7)+(far?1.7:1.15),far?2.9:2.1,18), look=p.lerp(c,.5), eye=look.clone().addScaledVector(f,-D*.8).addScaledVector(s,D*.16), mid=this.cx(-eye.z/K); if(D>4) eye.x=clamp(eye.x,mid-5,mid+5); eye.y=Math.max(eye.y+D*.6,this.up(eye.x,eye.z)+.5); look.y+=D*.1; return {eye,look} }
@@ -394,28 +402,28 @@ export class Stage{
   }
   // The pin's shot, start to finish: a tracer line draws behind the ball, it climbs fast and drops steeply, then hops and rolls to a stop at `to`
   // from is where it's hit from and aim is what it was aimed at. lay is a long shot that isn't going for the flag: no rings, and the camera stays back
-  async flyPin(to,run,carry,{ft=99,from=[0,0],aim:mark,lay=false,onLand,onHop,onRing,onFt}={}){ const close=!lay&&ft<10;
+  async flyPin(to,run,carry,{ft=99,from=[0,0],aim:mark,lay=false,lost=false,onLand,onHop,onRing,onFt}={}){ const rings=!lay&&!lost, close=rings&&ft<10;   // lost: it's leaving the course, so the camera stays behind
     const a=this.at(from), b=this.turf(run.land), up=new T.Vector3(0,1,0), dir=b.clone().sub(a).setY(0).normalize(), side=dir.clone().cross(up), cup=this.turf(this.hole), R=.17; a.y+=R;
     const aim=(lay&&mark?this.turf(mark):cup).clone().sub(a).setY(0).normalize(), len=Math.hypot(b.x-a.x,b.z-a.z), bend=clamp((aim.x*side.x+aim.z*side.z)*len*.9,-7,7), apex=Math.min(17,2+carry*K*.15), P=new T.Vector3();
-    this.follow=null; this.rest=null; this.trailPts=[]; this.traceStart(a); lay?this.ringsHide():this.ringSet(ft); this.punch(.07);
+    this.follow=null; this.rest=null; this.trailPts=[]; this.traceStart(a); rings?this.ringSet(ft):this.ringsHide(); this.punch(.07);
     const away=v=>Math.hypot(v.x-cup.x,v.z-cup.z)/K*3, lift=()=>R*this.ball.scale.x;
     // The camera ends up framing the cup and the farther of where it lands and where it stops, whichever is wider
-    const wide=b.distanceTo(cup)>this.at(to).distanceTo(cup)?run.land:to, {eye:endEye,look:endLook}=lay?this.layFrame(to):this.frame(wide,true);
-    const open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6); teeEye.y=a.y+3.6;
+    const wide=b.distanceTo(cup)>this.at(to).distanceTo(cup)?run.land:to, {eye:endEye,look:endLook}=lost?this.edgeFrame(to):lay?this.layFrame(to):this.frame(wide,true);
+    const open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6); teeEye.y=a.y+3.6; if(lay&&!lost) this.thin(this.at(to),{to:this.at(to),a:open(b.clone().addScaledVector(dir,-10)),b:endEye});
     // Quick off the club and slower at the end, starting toward the flag and bending to where it comes down
     await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5))+lift()*smooth(.8,1,t); this.ball.position.copy(P); this.traceTo(P); onFt?.(away(P),false);
-      if(!lay){ this.snug=smooth(.4,.85,t); this.ringFade=smooth(.5,.8,t) } if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
+      if(rings){ this.snug=smooth(.4,.85,t); this.ringFade=smooth(.5,.8,t) } if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
       if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1.06,t); this.eyeTo.copy(P).addScaledVector(dir,-10); open(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25).lerp(endLook,g*.85); this.ease=4.6+1.2*g } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
-    this.drama=1; onLand?.(); this.thump(b,'#ffffff',close?.5:.4); this.shake=close?.16:.1; this.tween(260,t=>this.halo=.8*(1-t)); await this.tween(70);   // the ball sticks for a blink, so the landing has some weight
+    this.drama=1; onLand?.(); if(!lost) this.thump(b,'#ffffff',close?.5:.4); this.shake=close?.16:.1; this.tween(260,t=>this.halo=.8*(1-t)); await this.tween(70);   // the ball sticks for a blink, so the landing has some weight
     const end=this.turf(to), left=()=>Math.hypot(this.ballAt[0]-this.H.pin,this.ballAt[1]-this.H.ps)*3; this.ballAt=run.land; if(!run.plug) lay?this.layCam(to,1.8):this.pinCam(to,close?1.5:1.8);
-    const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.turf(this.ballAt); p.y+=lift()+h; this.ball.position.copy(p); this.traceTo(p); const d=left(); onFt?.(d,true); if(!lay) this.ringHit(d,onRing) };
-    if(!lay) this.ringHit(left(),onRing);
+    const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.turf(this.ballAt); p.y+=lift()+h; this.ball.position.copy(p); this.traceTo(p); const d=left(); onFt?.(d,true); if(rings) this.ringHit(d,onRing) };
+    if(rings) this.ringHit(left(),onRing);
     if(!run.plug){ const d=end.distanceTo(b);
       if(run.back){ // one hop on the spot, a beat, then the spin takes it back
         await this.tween(330,t=>at(-.18*t,.36*4*t*(1-t))); onHop?.(.6); await this.tween(170,t=>at(-.18-.05*t,.07*4*t*(1-t))); onHop?.(.25); await this.tween((close?1250:950),t=>at(mix(-.23,1,t<.35?t*t*1.1:mix(.13475,1,1-(1-(t-.35)/.65)**2.2)))) }
       else { let u=0, v=0; for(const [h,ms,k] of [[.42,400,.42],[.15,240,.2],[.045,130,.09]]){ const u0=u; await this.tween(ms,t=>at(u0+k*t,h*4*t*(1-t))); u+=k; v=k/ms; onHop?.(h*1.4) }
         const u0=u, rest=1-u, n=close?2.7:2; await this.tween(clamp(n*rest/v,420,close?2300:1500),t=>at(u0+rest*(1-(1-t)**n))) } }
-    this.restBall(to); this.ball.position.y+=lift(); onFt?.(lay?left():ft,true); while(!lay&&this.ringHit(ft,onRing,true)) await this.tween(120); this.traceFade();
+    this.restBall(to); this.ball.position.y+=lift(); onFt?.(lay?left():ft,true); while(rings&&this.ringHit(ft,onRing,true)) await this.tween(120); this.traceFade();
   }
   // A putt, close up like the end of a pin shot. Rings it starts inside don't light again
   async puttPin(from,to,{ft=99,onRing,onFt}={}){ this.rest=null; this.trailPts=[]; if(this.trace) this.trace.visible=false; this.ringSet(ft); this.ringFade=1; const far=y=>Math.hypot(y[0]-this.H.pin,y[1]-this.H.ps)*3, d0=far(from); for(const m of this.rings) if(d0<=m.userData.f) m.userData.can=false; this.pinCam(from,3);
@@ -477,7 +485,7 @@ export class Stage{
     this.sky.position.copy(cp); this.back.position.set(cp.x*.6,0,Math.min(0,cp.z*.35)); this.sky.material.uniforms.time.value=t; this.sway.value=t; for(const U of this.waters) U.time.value=t;
     for(const p of [this.fall,this.float]) if(p.visible){ const U=p.material.uniforms; U.time.value=t; U.cam.value.copy(cp) }
     if(this.earth) this.earth.rotation.y=t*.03;
-    const cl=this.flag.userData.cloth.geometry.attributes.position, b0=this.flag.userData.base, g=this.gust.value>.15?2.2:1; for(let i=0;i<cl.count;i++){ const x=b0[i*3]; cl.array[i*3+2]=Math.sin(x*2.6-t*5*g)*.16*x; cl.array[i*3+1]=b0[i*3+1]-x*x*.035+Math.sin(x*2-t*4*g)*.04*x } cl.needsUpdate=true; const least=mix(1,TRUE,this.snug||0), fs=clamp(this.flag.position.distanceTo(cp)/30,least,3.4), fat=clamp(.3/fs,1,2); this.flag.scale.setScalar(fs); this.flag.userData.pole.scale.set(fat,1,fat);
+    const cl=this.flag.userData.cloth.geometry.attributes.position, b0=this.flag.userData.base, g=this.gust.value>.15?2.2:1; for(let i=0;i<cl.count;i++){ const x=b0[i*3]; cl.array[i*3+2]=Math.sin(x*2.6-t*5*g)*.16*x; cl.array[i*3+1]=b0[i*3+1]-x*x*.035+Math.sin(x*2-t*4*g)*.04*x } cl.needsUpdate=true; const least=mix(1,TRUE,this.snug||0), fs=clamp(this.flag.position.distanceTo(cp)/30,least,3.4), fat=clamp(.3/fs,1,2); this.flag.scale.setScalar(fs); this.flag.visible=(this.snug||0)>.5||Math.hypot(this.flag.position.x-cp.x,this.flag.position.z-cp.z)>3.4; /* flying past it, it would fill the screen */ this.flag.userData.pole.scale.set(fat,1,fat);
     // people
     const G=this.golfer, blink=(m,q)=>{if(m.isMesh)m.visible=((t+q)%3.7)<.11}; G.children[1].position.y=Math.sin(t*2.2)*.018; blink(G.userData.lids,0); for(const m of this.crewGroup.children){ const u=m.userData; if(u.hop>0) u.hop=Math.max(0,u.hop-dt*1.7); const h=Math.abs(Math.sin(u.hop*Math.PI*1.5))*Math.min(1,u.hop)*1.1; m.position.y=(u.floor||0)+h; u.head.rotation.y=Math.sin(t*.7+u.seed)*.22-.1; blink(u.lids,u.seed); u.head.position.y=2.92+Math.sin(t*2+u.seed)*.02; u.arms.forEach((a,i)=>a.rotation.z=(i?.2:-.2)+(i?1:-1)*(h>0?2.3*Math.min(1,u.hop*2):Math.sin(t*1.8+u.seed)*.03)) }
     const bs=Math.max(mix(1,.19,this.snug||0),b.distanceTo(cp)/20); this.ball.scale.setScalar(bs); if(this.rest&&this.snug) b.y=this.rest.y+.17*bs; this.dab(b,bs);
