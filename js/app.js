@@ -52,6 +52,7 @@ let S=null, busy=false, picked=null, pend=null;   // pend: a Tour pick waiting f
 const keep=()=>{ creditFriend(); try{localStorage.setItem('stackedbag.v4',JSON.stringify(D))}catch(e){} };
 const save=()=>{ if(S?.party){ remember(); report(); return keep() } if(S&&!S.plain) D[S.mode]=S; keep(); cloud() };
 const flagged=()=>S?.mode==='pin'||S?.mode==='trio';   // the two closest-to-the-pin modes share the clean look
+const clean=()=>!S||flagged(), menuHole=()=>Pin.holeOf(today());   // the menu stands on today's pin, so opening it has nothing to load
 const holesOf=()=>S?.party?S.party.holes:DAILY.holes;
 const aside=()=>!!S&&!!(S.party||S.plain);       // rounds that aren't the Tour
 /* Signed-in players also save to their account, a moment after anything changes */
@@ -71,8 +72,8 @@ let stage=blankStage(); const level=()=>D.level==='auto'?D.auto:+D.level, canvas
 async function load3D(){
   try{
     await breathe(); const {Stage}=await import('./scene.js'); await breathe();
-    const st=new Stage(canvas,{calm,level:level()}); st.tidy=flagged(); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
-    const H=S?.hole?.pin?S.hole:R.newDaily(today()).hole; await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
+    const st=new Stage(canvas,{calm,level:level()}); st.tidy=clean(); if(D.level==='auto') st.setRes(D.res); st.speed=D.fast?1.9:1; st.onBolt=sfx.thunder; st.setBall?.(D.gold?'gold':'white'); await breathe();
+    const H=S?.hole?.pin?S.hole:menuHole(); await st.setHole(H,breathe); st.setCrew(S?.crew||R.dailyPlan(today()).crew); st.tee(0,{cut:true}); await breathe(); await st.warm(); while(busy) await wait(80);
     stage=st; shown=JSON.stringify(H); if(window.game) window.game.stage=st; fit(); render(); for(let i=0;i<30;i++) st.step(.05);
     // A computer starts on High. Time a few real frames once, and drop to Medium if its graphics card can't keep up
     if(D.level==='auto'&&!touch&&!D.bench){ if(D.auto>1&&st.bench()>14){ D.auto=1; st.setLevel(1); for(let i=0;i<8;i++) st.step(.05) } D.bench=1; keep() }   // anything slower after that, the loop below handles
@@ -83,7 +84,7 @@ const face=id=>`<span class="face"><i style="--x:${FACES.indexOf(id)%8};--y:${Ma
 let last=0, span=0, count=0, calmFor=1.5, before=0, stuck=false, needling=false; const LAZY=new Set(['map','shop','draft','loot','rest','event','over']);
 function loop(now){
   requestAnimationFrame(loop); if(flatNow) return; const gap=now-last, lazy=!S||LAZY.has(S.phase)||(needling&&!!$('meter'))||(flagged()&&!busy); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
-  const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H) return; stage.step(dt); stage.draw?.();
+  const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H||stage.building) return; stage.step(dt); stage.draw?.();
   // On Auto, aim for 60: first draw fewer pixels, then drop a level. If fewer pixels didn't help, put them back
   if(D.level!=='auto'||stuck||!$('sheet').hidden||lazy){ span=count=0; return } if((calmFor-=dt)>0) return;
   span+=dt; count++; if(span<1.5||count<5) return; const avg=span/count; span=count=0; if(avg<.0205){ before=0; return }
@@ -92,7 +93,20 @@ function loop(now){
   stage.setRes(D.res); keep();
 }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=flagged(); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=clean(); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+// Building a hole takes long enough to see. A curtain names the next one while that happens behind it, a step at a time, and lifts once it has been drawn
+let curtainUp=false, tired=false;
+// Nobody swings before the course is there: the needle would stutter and there'd be no ball to watch. After 10 seconds they can anyway
+const loaded=()=>tired||flatNow||document.body.classList.contains('ready');
+async function holdOn(b){ b.textContent='Loading the course\u2026'; for(let i=0;i<100&&!loaded();i++) await wait(100); tired=!loaded() }
+async function curtain(H,big,small,go){
+  if(curtainUp) return; if(JSON.stringify(H)===shown||canvas.hidden||!document.body.classList.contains('ready')) return go();
+  const c=$('curtain'), t0=performance.now(); curtainUp=true; c.innerHTML=`<b>${esc(big)}</b><span>${esc(small)}</span><i></i>`; c.className='on';
+  try{ await wait(calm?30:190); shown=JSON.stringify(H); stage.tidy=true; await stage.setHole(H,breathe); sfx.weather(H.weather) }catch(e){ console.warn(e); shown='' }
+  go(); try{ await stage.warm(); for(let i=0;i<24;i++) stage.step(.05); stage.draw(); await breathe(); await wait(Math.max(0,700-(performance.now()-t0))) }catch(e){ console.warn(e) }
+  last=performance.now(); calmFor=1.5; c.className=''; curtainUp=false;
+}
+const trioCurtain=(k,i,go)=>{ const H=Trio.holesOf(k)[i]; return curtain(H,`Par ${H.par}`,`${WORLDS[H.world].name}, ${yardsLeft(H,[0,0])} yards`,go) };
 const fit=()=>{ if(flatNow) document.body.style.setProperty('--fbot',(panel.offsetHeight+24)+'px'); const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96),panel.classList.contains('home')?0:panel.offsetHeight*(panel.classList.contains('play')?.86:1)-26) };
 new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
 
@@ -132,7 +146,7 @@ function render(){
 }
 const heading=(a,b)=>{ $('title').textContent=a; $('sub').innerHTML=b };
 
-function menuScene(){ const k=today(), P=R.dailyPlan(k), H=R.newDaily(k).hole; setScene(H); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim(); stage.setRivals?.([]) }
+function menuScene(){ const k=today(), P=R.dailyPlan(k); setScene(menuHole()); const rest=Object.keys(CREW).filter(x=>!P.crew.includes(x)); stage.setCrew([...P.crew,...[0,1,2].map(i=>rest[(P.n*7+i*11)%rest.length])]); stage.tee(0); stage.hold('wood'); stage.heroCam(); stage.hideAim(); stage.setRivals?.([]) }
 /* ---------- Bring 3 friends, get the Gold ball. Looks only: it never helps a score ----------
    Your links carry a random code. A new browser that arrives on one and plays anything counts once. */
 const REF='stackedbag.ref', FRIENDS=3, myRef=()=>{ let r=localStorage.getItem(REF); if(!/^[a-z0-9]{8}$/.test(r||'')){ r=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join(''); localStorage.setItem(REF,r) } return r }, refq=()=>'r='+myRef();
@@ -446,7 +460,7 @@ function spaceStarts(f,at='#swing[data-do]'){ const b=panel.querySelector(at), k
 // The needle starts only once you say so
 // A pin left open past midnight (phones keep tabs alive for days) switches to today's pin instead of sending a swing the server will refuse
 function freshPin(){ if(S?.mode==='trio') return freshTrio(); if(S?.mode!=='pin'||S.practice||S.key===today()||busy||document.querySelector('#meter .lane.on')) return false; pinStart(); toast('New day, new pin',`Pin #${Pin.numberOf(today())} is ready.`,'',2200); return true }
-function pinReady(){ if(freshPin()) return; const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
+function pinReady(){ if(freshPin()) return; const b=$('swing'); if(!b?.dataset.do||S?.mode!=='pin') return; if(!loaded()) return holdOn(b).then(pinReady); delete b.dataset.do; b.textContent='Swing!'; panel.querySelector('.pinhow')?.remove(); fit(); pinSwing() }
 // The needle runs at a steady speed, and where you stopped it is measured to the millisecond
 function tapLane(el,sweep=Pin.SWEEP){ return new Promise(done=>{ const needle=el.querySelector('.needle'), wide=el.querySelector('.bar').clientWidth, t0=performance.now(); let over=false; el.classList.add('on');
   const at=t=>{ const f=((t-t0)/sweep)%2; return f<1?f:2-f }, paint=t=>needle.style.transform=`translateX(${at(t)*wide}px)`, off=()=>{ removeEventListener('keydown',key); removeEventListener('pointerdown',end) };
@@ -526,7 +540,7 @@ function trioScreen(){
 }
 // A daily you haven't started moves on to today's if the page was left open past midnight. One you've started can still be finished
 function freshTrio(){ if(S?.mode!=='trio'||S.key===today()||busy||trioOn(S.key)||document.querySelector('#meter .lane.on')) return false; trioStart(); toast('New day, new holes',`Daily #${Pin.numberOf(today())} is ready.`,'',2200); return true }
-function trioReady(c){ if(S?.mode!=='trio'||busy||panel.querySelector('.lane.on')||freshTrio()) return; const o=Trio.options(trioNow(S.key)).find(o=>o.c===c); if(!o) return;
+function trioReady(c){ if(S?.mode!=='trio'||busy||panel.querySelector('.lane.on')||freshTrio()) return; const o=Trio.options(trioNow(S.key)).find(o=>o.c===c); if(!o) return; if(!loaded()) return holdOn($('swing')||panel.querySelector('.tripick .go b')).then(()=>trioReady(c));
   const row=panel.querySelector('.tripick'); if(row) row.outerHTML='<button class="go swingnow" id="swing" style="width:100%">Swing!</button>'; else { const b=$('swing'); if(!b?.dataset.do) return; delete b.dataset.do; b.textContent=c==='putt'?'Putt!':'Swing!' }
   panel.querySelector('.pinhow')?.remove(); panel.querySelector('.tritip')?.remove(); fit(); trioSwing(o) }
 async function trioSwing(o){
@@ -640,7 +654,7 @@ function lgPut(L){ lgSave(lgs.some(x=>x.code===L.code)?lgs.map(x=>x.code===L.cod
 async function leagueForm(f,by){ const err=f.querySelector('.err'), v=id=>f.querySelector('#'+id)?.value.trim()||'', me=v('lgme'), typed=by?.dataset.act==='code', code=f.dataset.code||(typed?Pin.leagueCode(v('lgcode')):''), b=by||f.querySelector('.go'), label=b.textContent; err.textContent='';
   if(typed&&!code){ err.textContent='Codes are 6 letters and numbers.'; return } if(me.length<2){ err.textContent='Add your name first.'; $('lgme').focus(); return } b.disabled=true; b.textContent='One second…';
   try{ const L=code?await Pin.leagueJoin(code,me,today()):await Pin.leagueMake(v('lgname'),me,today()); D.nick=me; keep(); lgPut(L); sfx.ok(); const i=lgs.findIndex(x=>x.code===L.code); lgTab=Math.min(i,1); shut();
-    if(code&&!pinRec(today())){ if(S&&S.mode!=='pin') DO.home(); if(S?.mode!=='pin') pinStart(); return toast(`You're in ${L.name}`,'Take your swing. It counts for the league.','',2800) } if(S?.mode==='pin') lgBoards(); else if(!S) render(); leagueSheet(i); toast(code?`You're in ${L.name}`:'League started',code?'Your score today already counts.':'Now send the link to your chat.','',2600)
+    if(code&&!pinRec(today())){ if(S&&S.mode!=='pin') goMenu(); if(S?.mode!=='pin') pinStart(); return toast(`You're in ${L.name}`,'Take your swing. It counts for the league.','',2800) } if(S?.mode==='pin') lgBoards(); else if(!S) render(); leagueSheet(i); toast(code?`You're in ${L.name}`:'League started',code?'Your score today already counts.':'Now send the link to your chat.','',2600)
   }catch(e){ err.textContent=e.message; b.disabled=false; b.textContent=label } }
 async function lgInvite(L){ const u=`${Net.address()}?league=${L.code}&${refq()}`, t=`${L.name} ⛳ One golf swing a day, same hole for everyone. Most points by Sunday wins. Get in:\n${u}`;
   try{ if(touch&&navigator.share){ await navigator.share({text:t}); return } await navigator.clipboard.writeText(t); toast('Link copied','Paste it in your group chat.') }catch(e){ if(e?.name!=='AbortError') toast('Copy this link',u,'',5000) } }
@@ -925,12 +939,13 @@ const go=()=>{save();render()}, act=a=>{const ok=R.act(S,a);if(ok){undo=offerPen
 const startTour=(h=0)=>{shut();S=R.newTour('tour3-'+Date.now()+'-'+rnd(1e6)+(h>0?'-h'+Math.min(8,h):''));undo=offerPending=picked=null;go()};
 // Beat three courses and the next Heat opens. Each one adds a rule and keeps the ones below it
 const pickHeat=()=>D.heat>=1?sheet(`<h2>Pick your Heat</h2><p class="dim">Beat three courses to open the next one. Each Heat keeps every rule below it.</p><div class="stack">${[0,...R.HEAT.slice(0,D.heat).map((_,i)=>i+1)].reverse().map(h=>`<button class="deal thin heat" data-do="heatgo" data-h="${h}"><span class="round hot h${h}">${h||'0'}</span><span><b>${h?'Heat '+h:'No heat'}</b><span>${h?R.HEAT[h-1]+(h>1?', plus everything below.':'.'):'The regular Tour.'}</span></span></button>`).join('')}</div><button class="text" data-do="shut">Never mind</button>`):startTour(0);
+const goMenu=()=>{ undo=null; shut(); if(Party.code) return goHome(); if(S) S.sel=[]; save(); S=null; clearInterval(clockT); render() };
 const DO={
-  trio(){ shut(); trioStart() }, trioready(b){ trioReady(b.dataset.c) }, trionext(){ sfx.tap(); S.show=null; render() },
+  trio(){ shut(); const k=today(), st=trioNow(k); trioCurtain(k,Math.min(st.n,2),trioStart) }, trioready(b){ trioReady(b.dataset.c) }, trionext(){ if(S?.show==null||curtainUp) return; const G=S; sfx.tap(); trioCurtain(S.key,S.show+1,()=>{ if(S===G) S.show=null; render() }) },
   wheel:()=>wheelSheet(), spinit:b=>spinIt(b), spun(){ shut(); if(S.mode==='tour') return stay(); if(S.wait) return render(); DO.next() }, tour(){shut();if(fits(D.tour)&&D.tour.phase!=='over'){S=D.tour;go()}else pickHeat()}, newtour:()=>pickHeat(), heatgo:b=>startTour(+b.dataset.h||0),
   async mulligan(){ const B=undo; if(!canUndo()||!await reward(Portal.onShotMulligan)) return; S=B; undo=null; S.mullAct=S.act; S.helped=true; S.sel=[]; S.fresh=[]; S.msg=['Mulligan','Same spot, same cards. Hit it again.']; go() },
   async double(){ if(!canDouble()||!await reward(Portal.onDoubleReward)) return; S.cash+=S.earned; S.earned*=2; S.doubleAct=S.act; S.helped=true; sfx.coin(); go() },
-  home(){undo=null;shut();if(Party.code)return goHome();if(S)S.sel=[];save();S=null;clearInterval(clockT);render()}, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){shut();pinStart()}, league(b){leagueSheet(b.dataset.i)}, lgedit(b){leagueSheet(b.dataset.i,true)}, lgnew:leagueNew, lginvite(b){lgInvite(lgs[+b.dataset.i])}, lgleave(b){lgOut(b,lgs[+b.dataset.i])}, lgkick(b){lgOut(b,lgs.find(L=>L.code===b.dataset.c),b.dataset.n)}, lgtab(b){lgTab=+b.dataset.i;sfx.tap();lgBoards()}, pinready:pinReady, pinpractice(){S.practice=1;S.tried=null;S.fresh=0;render()}, pinmine(){S.practice=0;S.tried=null;S.fresh=0;render()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
+  home(){ if(curtainUp) return; if(Party.code) return goMenu(); const H=menuHole(); shut(); if(S) S.sel=[]; save(); curtain(H,'Stacked Bag',WORLDS[H.world].name,goMenu) }, pause:pauseSheet, crewtext(){D.crewText=D.crewText===false;keep();render()}, fx(b){const e=effects()[+b.dataset.i];if(e)toast(e.n,e.t,'',2600)}, pin(){ shut(); const H=menuHole(); curtain(H,`Pin #${Pin.numberOf(today())}`,`${WORLDS[H.world].name}, ${yardsLeft(H,[0,0])} yards`,pinStart) }, league(b){leagueSheet(b.dataset.i)}, lgedit(b){leagueSheet(b.dataset.i,true)}, lgnew:leagueNew, lginvite(b){lgInvite(lgs[+b.dataset.i])}, lgleave(b){lgOut(b,lgs[+b.dataset.i])}, lgkick(b){lgOut(b,lgs.find(L=>L.code===b.dataset.c),b.dataset.n)}, lgtab(b){lgTab=+b.dataset.i;sfx.tap();lgBoards()}, pinready:pinReady, pinpractice(){S.practice=1;S.tried=null;S.fresh=0;render()}, pinmine(){S.practice=0;S.tried=null;S.fresh=0;render()}, help:helpSheet, settings:settingsSheet, tricks:trickSheet, board:()=>boardSheet(), tab(b){boardSheet(b.dataset.k);sfx.tap()},
   account:()=>accountSheet(), login:()=>accountSheet('login'), editme:()=>accountSheet('edit'), pickface(b){chosen=b.dataset.k;for(const x of $('sheet').querySelectorAll('.faces button'))x.setAttribute('aria-pressed',x===b);sfx.tap()},
   async logout(){const o=Object.fromEntries(SAVED.map(k=>[k,D[k]]));await Net.push(o).catch(()=>{});await Net.logOut().catch(()=>{});leave()},
   async erase(b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete everything for good';return}b.textContent='Deleting…';try{await Net.removeAccount();leave();toast('Account deleted')}catch(e){b.textContent=e.message}},
