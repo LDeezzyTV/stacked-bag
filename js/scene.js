@@ -287,13 +287,16 @@ export class Stage{
   }
   // Each kind of tree comes as plain, detailed, and shadow only
   kits(name){ const key=name+this.level; return (this.kitBox??={})[key]??=(()=>{ const deco=k=>({leaf:grade(merge(k.leaf),k.shiny?.8:.46,1.2,k.shiny?.05:.2),wood:grade(merge(k.wood),k.own?.86:.6,1.1,.12)}), fine=this.low?[]:TREES[name]([0,2,4][this.level]), flat=this.low?[]:TREES[name](-1); return TREES[name]().map((k,i)=>({...k,lo:deco(k),hi:fine[i]&&deco(fine[i]),sh:flat[i]&&merge([...flat[i].leaf,...flat[i].wood])})) })() }
-  // Hide the trees between the camera and the ball. path = where the camera comes in at the end of a flight: those trees go as the ball is hit, while
-  // they're far away, and stay gone for the next shot, so nothing pops in or out up close
+  // Hide the trees between the camera and the ball, and along the way the camera takes out to the fairway once it's hit. path = how the camera comes in at the
+  // end of a flight: those trees go as the ball is hit, while they're far away, and stay gone for the next shot, so nothing pops in or out up close
   thin(p,path){
-    const was=this.path, keep=!!path; if(!path&&was&&was.to.distanceToSquared(p)<1) path=was; this.path=path||null; const h=keep?this.facing(p):this.head, fx=Math.sin(h), fz=-Math.cos(h);
-    const lens=(x,z)=>{ if(!path) return false; const {a,b}=path, dx=b.x-a.x, dz=b.z-a.z, t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)); return Math.hypot(a.x+dx*t-x,a.z+dz*t-z)<3.6 };
-    for(const w of this.woods||[]){ const old=w.hide; w.hide=w.at.map(([x,z],i)=>{ if(keep&&old?.[i]) return true; const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); return on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16||lens(x,z) }) } this.seen=null
+    const was=this.path, keep=!!path; if(!path&&was&&was.to.distanceToSquared(p)<1) path=was; this.path=path||null; const h=keep?this.facing(p):this.head, fx=Math.sin(h), fz=-Math.cos(h), far=p.distanceTo(this.at(this.hole)), on=clamp(.42*far-10,3,20);
+    const lines=[[new T.Vector3(p.x-fx*8.5-fz*1.6,0,p.z-fz*8.5+fx*1.6),this.fair(new T.Vector3(p.x+fx*on,0,p.z+fz*on))]]; if(path) for(let i=1;i<path.way.length;i++) lines.push([path.way[i-1],path.way[i]]);
+    const lens=(x,z,s)=>lines.some(([a,b])=>{ const dx=b.x-a.x, dz=b.z-a.z, t=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)); return Math.hypot(a.x+dx*t-x,a.z+dz*t-z)<1+3.1*s });
+    for(const w of this.woods||[]){ const old=w.hide; w.hide=w.at.map(([x,z,s],i)=>{ if(keep&&old?.[i]) return true; const dx=x-p.x, dz=z-p.z, on=dx*fx+dz*fz, off=Math.abs(dx*fz-dz*fx); return on>-20&&on<(off<2.6?9:3)&&off<3+Math.max(0,-on)*.16||lens(x,z,s||1) }) } this.seen=null
   }
+  // The nearest spot over the fairway, for the camera
+  fair(v){ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }
   facing(p){ const f=this.at(this.hole); return f.distanceTo(p)<.6?0:Math.atan2(f.x-p.x,-(f.z-p.z)) }
   // Only draw the trees in view, with the detailed ones up close. Runs again once the camera has moved enough to matter
   pickTrees(){
@@ -416,11 +419,11 @@ export class Stage{
     const away=v=>Math.hypot(v.x-cup.x,v.z-cup.z)/K*3, lift=()=>R*this.ball.scale.x;
     // The camera ends up framing the cup and the farther of where it lands and where it stops, whichever is wider
     const wide=b.distanceTo(cup)>this.at(to).distanceTo(cup)?run.land:to, {eye:endEye,look:endLook}=lost?this.edgeFrame(to):lay?this.layFrame(to):this.frame(wide,true);
-    const open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6); teeEye.y=a.y+3.6; if(lay&&!lost) this.thin(this.at(to),{to:this.at(to),a:open(b.clone().addScaledVector(dir,-10)),b:endEye});
+    const teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6); teeEye.y=a.y+3.6; if(lay&&!lost) this.thin(this.at(to),{to:this.at(to),way:[.5,.6,.7,.8,.9,1].map(t=>{ const u=t*(1.34-.34*t); return this.fair(a.clone().lerp(b,u).addScaledVector(side,bend*u*(1-u)).addScaledVector(dir,-10)).lerp(endEye,smooth(.55,1.06,t)) }).concat(endEye)});
     // Quick off the club and slower at the end, starting toward the flag and bending to where it comes down
     await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5))+lift()*smooth(.8,1,t); this.ball.position.copy(P); this.traceTo(P); onFt?.(away(P),false);
       if(rings){ this.snug=smooth(.4,.85,t); this.ringFade=smooth(.5,.8,t) } if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
-      if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1.06,t); this.eyeTo.copy(P).addScaledVector(dir,-10); open(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25).lerp(endLook,g*.85); this.ease=4.6+1.2*g } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
+      if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1.06,t); this.eyeTo.copy(P).addScaledVector(dir,-10); this.fair(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25).lerp(endLook,g*.85); this.ease=4.6+1.2*g } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
     this.drama=1; onLand?.(); if(!lost) this.thump(b,'#ffffff',close?.5:.4); this.shake=close?.16:.1; this.tween(260,t=>this.halo=.8*(1-t)); await this.tween(70);   // the ball sticks for a blink, so the landing has some weight
     const end=this.turf(to), left=()=>Math.hypot(this.ballAt[0]-this.H.pin,this.ballAt[1]-this.H.ps)*3; this.ballAt=run.land; if(!run.plug) lay?this.layCam(to,1.8):this.pinCam(to,close?1.5:1.8);
     const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.turf(this.ballAt); p.y+=lift()+h; this.ball.position.copy(p); this.traceTo(p); const d=left(); onFt?.(d,true); if(rings) this.ringHit(d,onRing) };
