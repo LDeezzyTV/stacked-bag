@@ -229,3 +229,99 @@ create or replace function public.friend_count(p_ref text) returns integer langu
 $$;
 revoke execute on function public.credit_friend(text, text), public.friend_count(text) from public;
 grant execute on function public.credit_friend(text, text), public.friend_count(text) to anon, authenticated;
+
+-- Group chat leagues (2026-12-30). A private board for the pin: every pin score from Monday to Sunday (UTC) adds up, most points wins the week.
+-- No account needed. A player is the same random browser id the pin uses. It works like a password here, so no function ever returns one.
+create table if not exists public.leagues (
+  code  text primary key check (code ~ '^[A-HJKMNP-Z2-9]{6}$'),
+  name  text not null check (char_length(name) between 2 and 24),
+  owner text not null check (char_length(owner) between 8 and 40),
+  at    timestamptz not null default now()
+);
+create table if not exists public.league_players (
+  code text not null references public.leagues (code) on delete cascade,
+  sid  text not null check (char_length(sid) between 8 and 40),
+  name text not null check (char_length(name) between 2 and 16),
+  at   timestamptz not null default now(),
+  primary key (code, sid)
+);
+create unique index if not exists league_players_name on public.league_players (code, lower(name));
+create index if not exists league_players_sid on public.league_players (sid);
+create index if not exists pin_shots_sid on public.pin_shots (sid, day);
+alter table public.leagues enable row level security;
+alter table public.league_players enable row level security;
+revoke all on public.leagues, public.league_players from anon, authenticated;
+grant all on public.leagues, public.league_players to service_role;
+
+create or replace function public.league_tidy(t text, n integer) returns text language sql immutable set search_path = '' as $$
+  select btrim(left(btrim(regexp_replace(regexp_replace(coalesce(t, ''), '[^A-Za-z0-9 ''_.!&-]', '', 'g'), '\s+', ' ', 'g')), n))
+$$;
+-- One league as one player sees it. Anyone with the code can see its name and size; the board is for players only
+create or replace function public.league_view(p_code text, p_sid text, p_day date) returns json
+language sql stable security definer set search_path = '' as $$
+  with l as (select * from public.leagues where code = upper(p_code)),
+  d as (select greatest(least(coalesce(p_day, (now() at time zone 'utc')::date), (now() at time zone 'utc')::date + 1), (now() at time zone 'utc')::date - 1) as day),
+  w as (select day, date_trunc('week', day::timestamp)::date as a from d),
+  pl as (select p.sid, p.name, p.at from public.league_players p join l on l.code = p.code),
+  wk as (select s.sid, date_trunc('week', s.day::timestamp)::date as a, sum(public.pin_score(s.ft)::numeric) as pts, count(*) as days, max(s.ft) filter (where s.day = w.day) as today
+         from public.pin_shots s join pl on pl.sid = s.sid cross join l cross join w
+         where s.day >= date_trunc('week', l.at at time zone 'utc')::date and s.day < w.a + 7 group by 1, 2),
+  won as (select distinct on (wk.a) wk.a, wk.sid, wk.pts from wk, w where wk.a < w.a order by wk.a, wk.pts desc, wk.days desc, wk.sid),
+  mine as (select exists (select 1 from pl where sid = p_sid) as yes),
+  board as (select pl.name, pl.sid = p_sid as me, coalesce(wk.pts, 0) as pts, coalesce(wk.days, 0) as days, wk.today, (select count(*) from won where won.sid = pl.sid) as wins
+            from pl cross join w left join wk on wk.sid = pl.sid and wk.a = w.a)
+  select json_build_object('code', l.code, 'name', l.name, 'n', (select count(*) from pl), 'in', mine.yes, 'own', mine.yes and l.owner = p_sid, 'week', (select a from w),
+    'rows', case when mine.yes then (select json_agg(json_build_object('name', b.name, 'me', b.me, 'pts', b.pts, 'days', b.days, 'today', b.today, 'wins', b.wins) order by b.pts desc, b.days desc, lower(b.name)) from board b) end,
+    'last', case when mine.yes then (select json_build_object('name', pl.name, 'me', pl.sid = p_sid, 'pts', won.pts) from won join pl on pl.sid = won.sid join w on won.a = w.a - 7) end)
+  from l, mine
+$$;
+create or replace function public.league_peek(p_code text, p_sid text, p_day date) returns json language sql stable security definer set search_path = '' as $$
+  select public.league_view(p_code, p_sid, p_day)
+$$;
+-- Every league you're in, oldest first
+create or replace function public.league_mine(p_sid text, p_day date) returns json language sql stable security definer set search_path = '' as $$
+  select coalesce(json_agg(public.league_view(p.code, p_sid, p_day) order by p.at), '[]'::json) from public.league_players p where p.sid = p_sid
+$$;
+create or replace function public.league_join(p_code text, p_sid text, p_me text, p_day date) returns json
+language plpgsql security definer set search_path = '' as $$
+declare c text; me text := public.league_tidy(p_me, 16); fresh boolean;
+begin
+  select code into c from public.leagues where code = upper(p_code) for update;
+  if c is null then raise exception 'no such league'; end if;
+  if char_length(me) < 2 then raise exception 'bad name'; end if;
+  if exists (select 1 from public.league_players where code = c and lower(name) = lower(me) and sid <> p_sid) then raise exception 'name taken'; end if;
+  fresh := not exists (select 1 from public.league_players where code = c and sid = p_sid);
+  if fresh and (select count(*) from public.league_players where code = c) >= 50 then raise exception 'league full'; end if;
+  if fresh and (select count(*) from public.league_players where sid = p_sid) >= 10 then raise exception 'too many leagues'; end if;
+  insert into public.league_players (code, sid, name) values (c, p_sid, me) on conflict (code, sid) do update set name = excluded.name;
+  return public.league_view(c, p_sid, p_day);
+end $$;
+create or replace function public.league_make(p_sid text, p_name text, p_me text, p_day date) returns json
+language plpgsql security definer set search_path = '' as $$
+declare c text; b bytea; nm text := public.league_tidy(p_name, 24);
+begin
+  if char_length(nm) < 2 then raise exception 'bad league name'; end if;
+  if (select count(*) from public.league_players where sid = p_sid) >= 10 then raise exception 'too many leagues'; end if;
+  loop
+    b := uuid_send(gen_random_uuid());
+    select string_agg(substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', get_byte(b, i) % 31 + 1, 1), '') into c from generate_series(0, 5) i;
+    exit when not exists (select 1 from public.leagues where code = c);
+  end loop;
+  insert into public.leagues (code, name, owner) values (c, nm, p_sid);
+  return public.league_join(c, p_sid, p_me, p_day);
+end $$;
+-- Leave, or if you started the league, take somebody out by name. The last one out closes it, and if the starter leaves the next longest player runs it
+create or replace function public.league_leave(p_code text, p_sid text, p_who text default null) returns void
+language plpgsql security definer set search_path = '' as $$
+declare c text; o text;
+begin
+  select code, owner into c, o from public.leagues where code = upper(p_code) for update;
+  if c is null then return; end if;
+  if p_who is null then delete from public.league_players where code = c and sid = p_sid;
+  elsif o = p_sid then delete from public.league_players where code = c and lower(name) = lower(p_who) and sid <> p_sid; end if;
+  if not exists (select 1 from public.league_players where code = c) then delete from public.leagues where code = c;
+  elsif not exists (select 1 from public.league_players where code = c and sid = o) then
+    update public.leagues set owner = (select sid from public.league_players where code = c order by at, sid limit 1) where code = c; end if;
+end $$;
+revoke execute on function public.league_tidy(text, integer), public.league_view(text, text, date), public.league_peek(text, text, date), public.league_mine(text, date), public.league_join(text, text, text, date), public.league_make(text, text, text, date), public.league_leave(text, text, text) from public, anon, authenticated;
+grant execute on function public.league_peek(text, text, date), public.league_mine(text, date), public.league_join(text, text, text, date), public.league_make(text, text, text, date), public.league_leave(text, text, text) to anon, authenticated;

@@ -70,3 +70,10 @@ console.log('pin streaks and yesterday ok');
     if (o.plug) { assert.deepEqual(o.land, r.at); continue } if (r.score === 100) continue;
     for (let k = 0; k <= 1; k += .05) { const q = o.land.map((v, j) => v + (r.at[j] - v) * k); assert(['green', 'hole', 'fairway', 'rough'].includes(R.zoneAt(H, ...q)), 'rolls through trouble'); assert(Math.hypot(q[0] - H.pin, q[1] - H.ps) * 3 > Math.min(r.ft, 1) - .01, 'rolls over the cup') } } }
   assert(n.back > 50 && n.run > 500 && n.plug > 50); console.log(`pin landings ok: ${n.run} run on, ${n.back} spin back, ${n.plug} stop dead`) }
+
+// Leagues: codes, days left, and the one line that says where you stand
+{ const nth = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th'), L = (...r) => ({ rows: r.map(([name, pts, me]) => ({ name, pts, me: !!me, days: pts ? 1 : 0 })) }), line = (...r) => P.leagueLine(L(...r), nth);
+  assert.equal(P.leagueCode(' efs-z7v '), 'EFSZ7V'); assert.equal(P.leagueCode('EFSZ7'), ''); assert.equal(P.leagueCode('EFSZ71'), ''); assert.equal(P.leagueCode(null), '');
+  assert.equal(P.pinsLeft('2026-12-28'), 7); assert.equal(P.pinsLeft('2026-12-30'), 5); assert.equal(P.pinsLeft('2027-01-03'), 1);
+  assert.match(line(['A', 0, 1]), /Just you/); assert.match(line(['B', 0], ['A', 0, 1]), /Nobody/); assert.equal(line(['A', 90, 1], ['B', 80.5]), 'You lead B by 9.50.'); assert.equal(line(['B', 90], ['C', 85], ['A', 80, 1]), "You're 3rd of 3, 10.00 behind B.");
+  assert.equal(line(['B', 90], ['A', 90, 1]), "You're tied with B for the lead."); console.log('leagues ok') }
