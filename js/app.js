@@ -484,9 +484,9 @@ async function pinSwing(){
   D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; logPin(k,r.score); keep(); Count.step('start');
   if(flatNow){ busy=true; await flatFly(r); Count.hole(); busy=false; if(S?.mode!=='pin') return; S.fresh=1; return render() }
   busy=true; stage.hideAim(); panel.classList.add('away'); fit(); setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(.6); sfx.hit(.6); stage.burst([0,0],'grass',8);
-  await stage.flyBall([0,0],r.at,r.carry,{slow:r.ft<6});
-  if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(r.at,'grass',12) }
-  stage.holeCam(); await wait(calm?0:500);
+  const run=Pin.runOut(H,r);
+  await stage.flyPin(r.at,run,r.carry,{close:r.ft<8,onHop:sfx.hop,onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(run.land,'grass',7) } }});
+  await wait(calm?0:350); stage.holeCam(); await wait(calm?0:450);
   if(r.score===100){ await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
   else if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!',Pin.feet(r.ft),'shout t4',1800); navigator.vibrate?.([30,30,30]) } else if(r.ft<10){ sfx.pure(); toast('Close!',Pin.feet(r.ft),'shout t2',1400) }
   Count.hole(); await wait(calm?0:900); busy=false; panel.classList.remove('away'); render();

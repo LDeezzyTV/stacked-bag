@@ -351,7 +351,7 @@ export class Stage{
   seat(){ this.team.updateMatrixWorld(); const v=new T.Vector3(); this.crewGroup.children.forEach((m,i)=>{ const u=m.userData, wet=()=>this.blocked(v.x,v.z,.6)||this.zones.some(q=>q.t==='water'&&((v.x-q.x)/(q.w+.6))**2+((v.z-q.z)/(q.l+.6))**2<1), go=(x,z)=>{ m.position.set(x,0,z); v.set(x,0,z); this.team.localToWorld(v) }; go(...u.home); if(wet()) go(-3.6-(i%2)*1.7,.4+i*1.25); if(wet()) go(...u.home); u.floor=this.up(v.x,v.z)-this.team.position.y }) }
   cheer(ids,big=false){ for(const m of this.crewGroup.children) if(ids.includes(m.userData.id)) m.userData.hop=big?1.6:1 }
   // Put the ball, the golfer and the camera at y yards
-  tee(y,{cut=false}={}){ this.ballY=y; const p=this.at(y), f=this.at(this.hole); this.head=Math.atan2(f.x-p.x,-(f.z-p.z)); if(f.distanceTo(p)<.6) this.head=0; this.thin(p); this.ball.position.copy(p); this.ball.position.y+=.17; this.ball.visible=true; this.team.position.copy(p); this.team.rotation.y=-this.head; this.golfer.position.set(-1.62,0,0); this.golfer.userData.set(0); this.golfer.visible=true; this.seat(); this.trailPts=[]; this.aimCam(cut) }
+  tee(y,{cut=false}={}){ this.ballY=y; const p=this.at(y), f=this.at(this.hole); this.head=Math.atan2(f.x-p.x,-(f.z-p.z)); if(f.distanceTo(p)<.6) this.head=0; this.thin(p); this.ball.position.copy(p); this.ball.position.y+=.17; this.ball.visible=true; this.team.position.copy(p); this.team.rotation.y=-this.head; this.golfer.position.set(-1.62,0,0); this.golfer.userData.set(0); this.golfer.visible=true; this.seat(); this.trailPts=[]; if(this.trace) this.trace.visible=false; this.aimCam(cut) }
   aimCam(cut){ const p=this.at(this.ballY), d=p.distanceTo(this.at(this.hole)), f=new T.Vector3(Math.sin(this.head),0,-Math.cos(this.head)), s=new T.Vector3(f.z,0,-f.x).negate(); this.eyeTo.copy(p).addScaledVector(f,-12.5).addScaledVector(s,1.1); this.eyeTo.y=p.y+7.6+Math.min(3.6,d*.025); this.eyeTo.y=Math.max(this.eyeTo.y,this.up(this.eyeTo.x,this.eyeTo.z)+2.4); this.lookTo.copy(p).addScaledVector(f,Math.min(15,Math.max(6,d*.3))).addScaledVector(s,-.3); this.lookTo.y=p.y+1.1; this.ease=3.2; this.follow=null; if(cut){this.eye.copy(this.eyeTo);this.look.copy(this.lookTo)} }
   heroCam(){ this.follow='hero'; this.ease=2 }
   overCam(){ this.follow='over'; this.ease=1.6 }
@@ -378,6 +378,32 @@ export class Stage{
     await this.tween(ms,t=>{ if(slow) this.drama=t>.6&&t<.96?.32:1; this.ball.position.copy(this.arc(a,b,carry,t,skip?.16:1)); this.trailPts.unshift(this.ball.position.clone()); if(this.trailPts.length>26) this.trailPts.pop() });
     this.drama=1; this.follow={rest:b,dir,short:carry<60};
   }
+  // The pin's shot, start to finish: a tracer line draws behind the ball, it climbs fast and drops steeply, then hops and rolls to a stop at `to`
+  async flyPin(to,run,carry,{close=false,onLand,onHop}={}){
+    const a=this.at([0,0]), b=this.at(run.land), up=new T.Vector3(0,1,0), dir=b.clone().sub(a).setY(0).normalize(), side=dir.clone().cross(up), cup=this.at(this.hole), R=.17; a.y+=R; b.y+=R;
+    const aim=cup.clone().sub(a).setY(0).normalize(), len=Math.hypot(b.x-a.x,b.z-a.z), bend=clamp((aim.x*side.x+aim.z*side.z)*len*.9,-7,7), apex=Math.min(17,2+carry*K*.15), P=new T.Vector3();
+    this.follow=null; this.trailPts=[]; this.traceStart(a);
+    const sw=run.land[1]>0?-1.8:1.8, open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6), endEye=open(b.clone().addScaledVector(dir,-9.5).addScaledVector(side,sw)); teeEye.y=a.y+3.6; endEye.y=Math.max(b.y+4.6,this.up(endEye.x,endEye.z)+3);
+    // Quick off the club and slower at the end, starting toward the flag and bending to where it comes down
+    await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5)); this.ball.position.copy(P); this.traceTo(P);
+      if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1,t); this.eyeTo.copy(P).addScaledVector(dir,-10-3*(1-g)).addScaledVector(side,sw*g); open(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25+.4*g); this.ease=4.6 } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
+    onLand?.(); const end=this.at(to), at=(u,h=0)=>{ const p=this.at([mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]); p.y+=R+h; this.ball.position.copy(p); this.traceTo(p); this.lookTo.lerp(p,.12) };
+    if(!run.plug){ const d=end.distanceTo(this.at(run.land));
+      if(run.back){ // one hop on the spot, a beat, then the spin takes it back
+        await this.tween(330,t=>at(-.18*t,.85*4*t*(1-t))); onHop?.(.6); await this.tween(170,t=>at(-.18-.05*t,.16*4*t*(1-t))); onHop?.(.25); await this.tween((close?1250:950),t=>at(mix(-.23,1,t<.35?t*t*1.1:mix(.13475,1,1-(1-(t-.35)/.65)**2.2)))) }
+      else { let u=0, v=0; for(const [h,ms,k] of [[1.05,400,.42],[.36,240,.2],[.1,130,.09]]){ const u0=u; await this.tween(ms,t=>at(u0+k*t,h*4*t*(1-t))); u+=k; v=k/ms; onHop?.(h*.6) }
+        const u0=u, left=1-u; await this.tween(clamp(2*left/v,420,1500)*(close?1.35:1),t=>at(u0+left*(1-(1-t)**2))) } }
+    this.ball.position.copy(end); this.ball.position.y+=R; this.traceFade();
+  }
+  /* The tracer: one ribbon that always faces the camera, so it stays the same width on every phone */
+  traceStart(p){ const N=this.traceN=180; if(!this.trace){ const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(new Float32Array(N*6),3).setUsage(T.DynamicDrawUsage)); const ix=[]; for(let i=0;i<N-1;i++){ const k=i*2; ix.push(k,k+1,k+2,k+1,k+3,k+2) } g.setIndex(ix); this.trace=new T.Mesh(g,new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,fog:false})); this.trace.frustumCulled=false; this.trace.renderOrder=5; this.s.add(this.trace); this.tracePts=[] }
+    this.trace.material.color.set(this.ballLook==='gold'?'#ffe27a':'#ffffff'); this.trace.material.opacity=.92; this.traceOff=0; this.tracePts=[p.clone()]; this.trace.visible=!this.calm }
+  traceTo(p){ const L=this.tracePts; if(L.length>1&&L[L.length-2].distanceTo(p)<.42||L.length>=this.traceN) L[L.length-1].copy(p); else L.push(p.clone()) }
+  traceFade(){ this.traceOff=1 }
+  traceDraw(dt){ const m=this.trace; if(!m?.visible) return; if(this.traceOff){ m.material.opacity-=dt*1.1; if(m.material.opacity<=0){ m.visible=false; return } }
+    const L=this.tracePts, A=m.geometry.attributes.position, d=this.tA??=new T.Vector3(), c=this.tB??=new T.Vector3(), n=L.length, k=Math.tan(this.cam.fov*Math.PI/360)/(this.h||700)*2;
+    for(let i=0;i<n;i++){ const p=L[i]; d.subVectors(L[Math.min(n-1,i+1)],L[Math.max(0,i-1)]); c.subVectors(this.cam.position,p); const far=c.length(), w=Math.min(far*k*1.7,.16)*smooth(1.5,5,far)*(.35+.65*i/n); d.cross(c).normalize().multiplyScalar(w); A.setXYZ(i*2,p.x+d.x,p.y+d.y,p.z+d.z); A.setXYZ(i*2+1,p.x-d.x,p.y-d.y,p.z-d.z) }
+    A.needsUpdate=true; m.geometry.setDrawRange(0,Math.max(0,n-1)*6) }
   async roll(from,to,ms=500){ const n=14; await this.tween(ms,t=>{ const e=1-(1-t)**2; const p=this.at(from.length?[mix(from[0],to[0],e),mix(from[1],to[1],e)]:mix(from,to,e)); p.y+=.17; this.ball.position.copy(p) }) }
   burst(y,kind,n=26){ const p=y instanceof T.Vector3?y:this.at(y), sets={water:[this.L.water[1],'#ffffff',this.L.water[0]],sand:[this.L.sand,blend(this.L.sand,'#8a6a3a',.3)],grass:[this.L.fair[0],this.L.rough],leaf:[...this.L.leaf],win:['#ffe27a','#ff6a55','#ffffff','#6fd0ff','#b0ea68'],rock:['#3a2a2a','#ff8a3a','#6a5048','#ffd24a']}[kind]; if(this.calm) return;
     for(let i=0;i<n&&this.bitList.length<170;i++){ const a=Math.random()*6.3, v=(kind==='win'?5:3.5)*(.3+Math.random()), s=kind==='win'?.13:kind==='rock'?.2+Math.random()*.25:.07+Math.random()*.12; this.bitList.push({p:p.clone().add(new T.Vector3(0,.3,0)),v:new T.Vector3(Math.cos(a)*v,(kind==='win'?11:7)*(.5+Math.random()*.7),Math.sin(a)*v),s,c:col(sets[i%sets.length]),life:1.3+Math.random()*.5,spin:Math.random()*8}) } }
@@ -408,6 +434,7 @@ export class Stage{
     this.ball.scale.setScalar(Math.max(1,b.distanceTo(cp)/20));
     if(this.rivals.count=this.rivalList.length){ const o=this.o||(this.o=new T.Object3D()); this.rivalList.forEach((q,i)=>{ const to=this.at(q.at); q.now=q.now?q.now.lerp(to,1-Math.exp(-5*dt)):to; o.position.copy(q.now); o.position.y+=Math.sin(t*3+i)*.05; o.rotation.set(0,0,0); o.scale.setScalar(Math.max(1,q.now.distanceTo(cp)/18)); o.updateMatrix(); this.rivals.setMatrixAt(i,o.matrix); this.rivals.setColorAt(i,col(q.color)) }); this.rivals.instanceMatrix.needsUpdate=this.rivals.instanceColor.needsUpdate=true }
     const o=this.o||(this.o=new T.Object3D()); this.trail.count=this.trailPts.length; this.trailPts.forEach((p,i)=>{ o.position.copy(p); o.scale.setScalar((.15*(this.trailBig||1)*(1-i/26))*clamp(p.distanceTo(cp)/18,.2,9)); o.updateMatrix(); this.trail.setMatrixAt(i,o.matrix) }); this.trail.instanceMatrix.needsUpdate=true; if(!f?.a&&this.trailPts.length) this.trailPts.pop();
+    this.traceDraw(dt);
     if(this.mark.visible){ const k=this.mark.userData.k*(1+Math.sin(t*5)*.07); this.mark.scale.set(k,this.mark.userData.k*.8,k) }
     this.bitList=this.bitList.filter(q=>(q.life-=dt)>0); this.bits.count=this.bitList.length; this.bitList.forEach((q,i)=>{ q.v.y-=16*dt; q.p.addScaledVector(q.v,dt); o.position.copy(q.p); o.rotation.set(t*q.spin,t*q.spin*.7,0); o.scale.setScalar(q.s*Math.min(1,q.life*2)); o.updateMatrix(); this.bits.setMatrixAt(i,o.matrix); this.bits.setColorAt(i,q.c) }); o.rotation.set(0,0,0); this.bits.instanceMatrix.needsUpdate=true; if(this.bits.instanceColor) this.bits.instanceColor.needsUpdate=true;
     // lightning and shooting stars

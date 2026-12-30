@@ -26,6 +26,16 @@ export function shot(H,p,d){
   const zone=R.zoneAt(H,...at), wet=zone==='water'||zone==='out', ft=wet?999:Math.min(2998,Math.hypot(at[0]-cup[0],at[1]-cup[1])*3);
   return {at,zone,wet,ft:Math.round(ft*100)/100,carry:Math.hypot(...at),score:wet?0:scoreOf(ft)};
 }
+// Where the ball first comes down, so it can hop and roll to exactly where shot() says it finished. Only for show: the score never changes.
+// Sand, water and out of bounds stop it dead. back means it lands past its spot and spins back. The run never crosses trouble, and never rolls over the cup
+export function runOut(H,r){
+  const dead={land:r.at,back:false,plug:true}, dry=z=>['green','hole','fairway','rough'].includes(z), putt=z=>z==='green'||z==='hole'; if(r.wet||!dry(r.zone)) return dead;
+  const len=Math.hypot(...r.at), uy=r.at[0]/len, us=r.at[1]/len, dy=r.at[0]-H.pin, ds=r.at[1]-H.ps, past=dy*uy+ds*us, off=Math.abs(dy*us-ds*uy)*3, over=past>0&&off<2&&r.score<100;
+  const spot=d=>[r.at[0]-uy*d,r.at[1]-us*d], safe=d=>{ for(let k=0;k<=1;k+=.1) if(!dry(R.zoneAt(H,...spot(d*k)))) return false; return true };
+  if(putt(r.zone)&&r.score<100&&(over||Math.floor(r.ft*100)%4===0)&&!(past<0&&off<2)) for(const d of [4,3,2,1.2]) if(putt(R.zoneAt(H,...spot(-d)))&&safe(-d)) return {land:spot(-d),back:true,plug:false};
+  for(let d=over?Math.min(6,past-.4):r.zone==='rough'?3:r.zone==='fairway'?9:6.5;d>.3;d*=.7) if(safe(d)) return {land:spot(d),back:false,plug:false};
+  return dead;
+}
 // This browser's id. Random, and it only says "the same browser as yesterday"
 const sid=()=>{ let s=localStorage.getItem('stackedbag.sid'); if(!s){ s=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''); localStorage.setItem('stackedbag.sid',s) } return s };
 const rpc=async(f,body)=>{ const r=await fetch(SITE.api+'/rest/v1/rpc/'+f,{method:'POST',headers:{apikey:SITE.key,'content-type':'application/json'},body:JSON.stringify(body)}); if(!r.ok){ const t=await r.text().catch(()=>''); throw new Error(/wrong day/.test(t)?'That pin has closed':'Could not reach the scores') } return r.json() };
