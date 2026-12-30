@@ -204,9 +204,9 @@ export class Stage{
   at(y){ const s=y.length?y[1]:0, v=y.length?y[0]:y, x=this.cx(v)+s*K, z=-v*K; return new T.Vector3(x,this.up(x,z),z) }
 
   /* ---------- Build a hole ---------- */
-  // pause: pass a function to wait on between steps, so a loading screen can keep moving
+  // pause: pass a function to wait on between steps, so a loading screen can keep moving. A newer hole takes over from one still being built
   setHole(H,pause){
-    this.H=H; this.zoomTo=1; this.snug=0; this.rest=null; this.grid=null; this.ringsHide(); if(this.trace) this.trace.visible=this.glow.visible=false; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
+    const job=this.job=(this.job||0)+1; this.building=!!pause; this.H=H; this.zoomTo=1; this.snug=0; this.rest=null; this.grid=null; this.ringsHide(); if(this.trace) this.trace.visible=this.glow.visible=false; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
     bgone(this.course); bgone(this.back); this.zones=[]; this.waters=[];
     const base=y=>(noise(-y*K*.035,7)-.5)*1.1-(noise(0,7)-.5)*1.1;
     const zone=(t,a,b,w,c=0)=>{ const m=(a+b)/2; this.zones.push({t,a,b,x:this.cx(m)+c*K,z:-m*K,l:Math.max(1.1,(b-a)*K/2+.35),w,y:base(m)}) };
@@ -222,7 +222,7 @@ export class Stage{
     if(this.bloom){ this.bloom.strength=L.glow?.5:night?.42:.3; this.bloom.threshold=night||L.glow?1.15:1.45 }
     this.mood=mood; this.gust.value=H.weather==='gale'?.34:H.weather==='storm'?.2:L.tree==='crystal'?0:.06;
     this.setFall(this.fall,mood.fall); this.setFall(this.float,mood.fall==='rain'||mood.fall==='snow'?null:L.float);
-    if(pause) return (async()=>{ await pause(); this.ground(); await pause(); this.scenery(r); await pause(); this.backdrop(); this.placeFlag(); this.hideAim(); await pause() })();
+    if(pause) return (async()=>{ for(const step of [()=>this.ground(),()=>this.scenery(r),()=>{ this.backdrop(); this.placeFlag(); this.hideAim() }]){ await pause(); if(job!==this.job) return; step() } this.building=false; await pause() })();
     this.ground(); this.scenery(r); this.backdrop(); this.placeFlag(); this.hideAim();
   }
   setFall(p,name){ const f=FALLS[name]; p.visible=!!f; if(!f) return; const U=p.material.uniforms; p.geometry.setDrawRange(0,Math.floor(f.n*(this.low?.5:1))); U.vel.value.set(...f.vel); U.size.value=f.size; U.shape.value=f.shape; U.c1.value.set(f.c[0]); U.c2.value.set(f.c[1]); U.op.value=f.op; U.sway.value=f.sway||0 }
@@ -244,7 +244,7 @@ export class Stage{
   }
   // Paints the course from above: rough, mowed stripes, green, sand
   paint(z1,len,tw){
-    const H=this.H, L=this.L, sx=[768,1536,2048][this.level], sy=Math.min(this.low?3072:4096,Math.round(len*sx/tw)), c=document.createElement('canvas'); c.width=sx; c.height=sy; const g=c.getContext('2d'), kx=sx/tw, ky=sy/len, X=x=>(x+tw/2)*kx, Y=z=>(z-z1)*ky, r=dice('paint'+H.look);
+    const H=this.H, L=this.L, sx=[768,1536,2048][this.level], sy=Math.min(this.low?3072:4096,Math.round(len*sx/tw)), c=this.paper??=document.createElement('canvas'); /* one canvas for every hole: phones are slow to give the memory back */ c.width=sx; c.height=sy; const g=c.getContext('2d'), kx=sx/tw, ky=sy/len, X=x=>(x+tw/2)*kx, Y=z=>(z-z1)*ky, r=dice('paint'+H.look);
     g.fillStyle=L.rough; g.fillRect(0,0,sx,sy);
     const blob=(n,cs,s,a)=>{ g.globalAlpha=a; for(let i=0;i<n;i++){ g.fillStyle=cs[i%cs.length]; const x=X((r()-.5)*tw*.94),y=r()*sy,w=s*(.5+r())*kx; g.beginPath(); g.ellipse(x,y,w,w*.7,r()*3,0,7); g.fill() } g.globalAlpha=1 };
     blob(len*1.4,[blend(L.rough,'#000000',.12),blend(L.rough,'#ffffff',.1)],1.7,.15); blob(len*(this.low?14:30),[blend(L.rough,'#000000',.22),blend(L.rough,'#ffffff',.2)],.085,.2);
