@@ -86,14 +86,17 @@ function loop(now){
   requestAnimationFrame(loop); if(flatNow) return; const gap=now-last, lazy=!S||LAZY.has(S.phase)||(needling&&!!$('meter'))||(flagged()&&!busy); if(gap<9.5||(gap<60&&!$('sheet').hidden)||(lazy&&gap<30)) return;   // 60 a second is plenty on a 120 Hz screen, 30 behind menus where nothing flies, and less behind a sheet
   const dt=Math.min(.1,gap/1000||.016); last=now; if(!stage.H||stage.building) return; stage.step(dt); stage.draw?.();
   // On Auto, aim for 60: first draw fewer pixels, then drop a level. If fewer pixels didn't help, put them back
-  if(D.level!=='auto'||stuck||!$('sheet').hidden||lazy){ span=count=0; return } if((calmFor-=dt)>0) return;
+  if(D.level!=='auto'||stuck||stage.level!==D.auto||!$('sheet').hidden||lazy){ span=count=0; return } if((calmFor-=dt)>0) return;
   span+=dt; count++; if(span<1.5||count<5) return; const avg=span/count; span=count=0; if(avg<.0205){ before=0; return }
   const helped=!before||avg<before*.93; calmFor=.6; before=avg;
-  if((helped||!touch)&&D.res>.66) D.res=+(D.res*.86).toFixed(2); else if(D.auto>0&&avg>.026&&(!touch||avg<.0328||avg>.0345)){ D.auto--; D.res=1; before=0; calmFor=1.5; stage.setLevel(D.auto) } else{ stuck=true; if(!helped) D.res=1 }   // a steady 30 means the phone is saving battery
-  stage.setRes(D.res); keep();
+  if((helped||!touch)&&D.res>.66) D.res=+(D.res*.86).toFixed(2); else if(D.auto>0&&avg>.026&&(!touch||avg<.0328||avg>.0345)){ D.auto--; before=0; keep(); return }   // less detail means building the course again, and the trees would move, so that waits for the next hole
+  else{ stuck=true; if(!helped) D.res=1 }   // a steady 30 means the phone is saving battery
+  stage.setRes(D.res); stage.draw(); keep();   // a new size clears the picture, so draw it again before anyone sees
 }
+// Lower detail that was waiting for a new hole
+function ease(){ if(D.level==='auto'&&typeof stage.level==='number'&&stage.level!==D.auto){ D.res=1; stage.setLevel(D.auto,false); stage.setRes(1); keep() } }
 let shown='';
-function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=clean(); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
+function setScene(H){ const k=JSON.stringify(H); if(k===shown) return; const jump=shown&&JSON.parse(shown).look!==H.look; shown=k; calmFor=1.5; if(jump) canvas.classList.add('swap'); stage.tidy=clean(); ease(); stage.setHole(H); sfx.weather(H.weather); if(jump) requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) }
 // Building a hole takes long enough to see. A curtain names the next one while that happens behind it, a step at a time, and lifts once it has been drawn
 let curtainUp=false, tired=false;
 // Nobody swings before the course is there: the needle would stutter and there'd be no ball to watch. After 10 seconds they can anyway
@@ -102,13 +105,13 @@ async function holdOn(b){ b.textContent='Loading the course\u2026'; for(let i=0;
 async function curtain(H,big,small,go){
   if(curtainUp) return; if(JSON.stringify(H)===shown||canvas.hidden||!document.body.classList.contains('ready')) return go();
   const c=$('curtain'), t0=performance.now(); curtainUp=true; c.innerHTML=`<b>${esc(big)}</b><span>${esc(small)}</span><i></i>`; c.className='on';
-  try{ await wait(calm?30:190); shown=JSON.stringify(H); stage.tidy=true; await stage.setHole(H,breathe); sfx.weather(H.weather) }catch(e){ console.warn(e); shown='' }
+  try{ await wait(calm?30:190); shown=JSON.stringify(H); stage.tidy=true; ease(); await stage.setHole(H,breathe); sfx.weather(H.weather) }catch(e){ console.warn(e); shown='' }
   go(); try{ await stage.warm(); for(let i=0;i<24;i++) stage.step(.05); stage.draw(); await breathe(); await wait(Math.max(0,700-(performance.now()-t0))) }catch(e){ console.warn(e) }
   last=performance.now(); calmFor=1.5; c.className=''; curtainUp=false;
 }
 const trioCurtain=(k,i,go)=>{ const H=Trio.holesOf(k)[i]; return curtain(H,`Par ${H.par}`,`${WORLDS[H.world].name}, ${yardsLeft(H,[0,0])} yards`,go) };
 const fit=()=>{ if(flatNow) document.body.style.setProperty('--fbot',(panel.offsetHeight+24)+'px'); const away=panel.classList.contains('away'); stage.setInset?.(away?0:panel.offsetHeight*(S?.phase==='play'&&S.teed?.97:.96),panel.classList.contains('home')?0:panel.offsetHeight*(panel.classList.contains('play')?.86:1)-26) };
-new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{stage.resize?.();fit()});
+new ResizeObserver(fit).observe(panel); addEventListener('resize',()=>{ stage.resize?.(); fit(); if(!stage.building&&document.body.classList.contains('ready')&&!canvas.hidden) stage.draw() });
 
 /* ---------- Little builders ---------- */
 const ORB='<i class="orb"></i>', BOLT='<svg class="bolt" viewBox="0 0 12 18" aria-hidden="true"><path d="M7.500 0 0 10.500H4.500L3 18 12 6.500H7Z"/></svg>';
@@ -476,18 +479,21 @@ async function pinSwing(){
   busy=true; await flyShot(H,r); Count.hole(); busy=false; panel.classList.remove('away'); if(S?.mode!=='pin') return; S.fresh=1; render();
 }
 // Swing, flight, landing and the call. The pin hits from the tee. The daily hits from anywhere, lays up (lay) and putts
+// Where a ball that leaves the course is seen going: into the near side of the woods, the river or the back gardens, never miles past them. Only for show
+function lostAt(H,r){ const [y,s]=r.at, wide=Math.abs(s)>40, long=y>H.oob-2; return r.wet&&(wide||long)?[Math.min(y,H.oob+8),Math.sign(s)*Math.min(Math.abs(s),H.edge?.[s<0?0:1]==='water'?60:54)]:null }
 async function flyShot(H,r,{from=[0,0],aim,lay=false,putt=false,power=.6,ace=true,left=0}={}){
+  const lost=lostAt(H,r), seen=lost||r.at, woods=lost&&Math.abs(r.at[1])>40&&H.edge?.[r.at[1]<0?0:1]==='trees', wide=lost||lay||!r.wet&&r.ft>90&&S?.mode==='trio';
   stage.hideAim(); panel.classList.add('away'); fit(); const close=!lay&&r.ft<10; let foot=99, read;
   const onRing=i=>{ sfx.ring(i); read.lit(i); navigator.vibrate?.(14) }, onFt=(d,down)=>{ read.show(d); if(down&&d<15&&Math.floor(d)!==foot){ foot=Math.floor(d); if(!calm) sfx.near(1-d/15) } };   // down on the green it ticks once a foot, slowing as the ball does
   if(putt){ read=pinRead(); sfx.putt(); await stage.puttPin(from,r.at,{ft:r.ft,onRing,onFt}) }
   else{ setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(power); sfx.hit(power); stage.burst(from,'grass',8);
-    const run=Pin.runOut(H,r,{from,lay}); read=pinRead(); if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed);
-    await stage.flyPin(r.at,run,r.carry,{ft:r.ft,from,aim,lay,onHop:sfx.hop,onRing,onFt,
-      onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40,lay?.8:.35); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26,lay?.7:.3) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,lay?.6:.2); navigator.vibrate?.(close?25:12) } }}) }
+    const run=lost?{land:lost,back:false,plug:true}:Pin.runOut(H,r,{from,lay}); read=pinRead(); if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed);
+    await stage.flyPin(seen,run,r.carry,{ft:r.ft,from,aim,lay:!!wide,lost:!!lost,onHop:sfx.hop,onRing,onFt,
+      onLand:()=>{ if(woods){ sfx.trees(); const p=stage.turf(seen); p.y+=2.4; stage.burst(p,'leaf',34,1) } else if(r.wet&&r.zone!=='water') sfx.land(); else if(r.wet){ sfx.splash(); stage.burst(seen,'water',40,wide?.8:.35) } if(r.wet){ if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26,wide?.7:.3) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,wide?.6:.2); navigator.vibrate?.(close?25:12) } }}) }
   if(r.ft<=Pin.CUP){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120,.32); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',.8); sfx.win(); toast(ace?'HOLE IN ONE!':"IT'S IN!",'A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
   else if(r.score===undefined&&(lay||r.wet)){ read.set(r.wet?(r.zone==='water'?'In the drink':'Out of bounds'):`${left} yd`,false,r.wet?`drop, ${left} yd left`:'left to the pin'); if(r.wet) sfx.lose(); else if(r.zone==='fairway'||r.zone==='green'){ sfx.ok(); toast(r.c==='send'?'Bombed it':'Fairway','','',1300) } else toast(`In the ${nameOf(H,r.zone==='path'?'cart path':r.zone)}`.replace('In the cart','On the cart'),'','',1300) }
   else { read.set(pinLabel(r),close); if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60,.28); toast('Stuck it!','','shout near',1800); navigator.vibrate?.([30,30,30]) } else if(close){ sfx.pure(); stage.burst(r.at,'win',26,.25); toast('Close!','','shout near',1500) } else if(r.ft<20&&!r.wet){ sfx.ok(); toast('Nice shot','','',1300) } }
-  await wait(calm?0:close?500:250); if(!lay) stage.pinCam(r.at); await wait(calm?0:close?1100:850); read.gone();
+  await wait(calm?0:close?500:250); if(!wide) stage.pinCam(r.at); await wait(calm?0:close?1100:850); read.gone();
 }
 // The live distance at the bottom of the screen while the ball is up, where the panel was
 function pinRead(){ const el=$('pinread'); let was=''; el.className='on'; el.innerHTML='<b></b><span>to the pin</span>'; const b=el.firstChild, put=t=>{ if(t!==was) b.textContent=was=t };
@@ -551,14 +557,14 @@ async function trioSwing(o){
   if(r.last&&!st.over) S.show=r.n; if(st.over) Portal.onRunComplete({mode:'daily',points:st.total,holes:3}); S.fresh=1; render();
 }
 // Look at the green again: where the ball finished on that hole
-function trioGreen(H,h){ S.hole=H; setScene(H); const gone=h.zone==='water'||h.zone==='out'; stage.setCrew([]); stage.ringsShow(gone?999:h.ft); if(!gone&&h.ft>90) stage.layCam(h.at); else stage.pinCam(gone?[H.pin-6,H.ps]:h.at); stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!gone&&h.score<100; stage.restBall(h.at) } }
+function trioGreen(H,h){ S.hole=H; setScene(H); const gone=h.zone==='water'||h.zone==='out'; stage.setCrew([]); stage.ringsShow(gone?999:h.ft); if(!gone&&h.ft>90) stage.layCam(h.at); else stage.pinCam(gone?[H.pin-6,H.ps]:h.at); if(gone&&S.fresh===1&&stage.eye){ canvas.classList.add('swap'); stage.eye.copy(stage.eyeTo); stage.look.copy(stage.lookTo); requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.classList.remove('swap'))) } stage.hideAim(); if(stage.golfer) stage.golfer.visible=false; if(stage.ball){ stage.ball.visible=!gone&&h.score<100; stage.restBall(h.at) } }
 function trioHole(st,i){ const h=st.done[i], H=st.holes[i], N=st.holes[i+1]; heading(`Daily #${Pin.numberOf(S.key)}`,`Hole ${i+1} of 3, ${parLine(H)}, ${WORLDS[H.world].name}`); trioGreen(H,h);
   put('',`${trioStrip(st,i)}<div class="fres"><p class="fbig">${tri(h.score)}<small> / 100</small></p><p class="ffeet">${pinLabel(h)}</p></div><p class="mid pinsay">${i?`${tri(st.total)} after two holes. `:''}Next: ${parLine(N)}. You get ${many(Trio.shotsOf(N.par),'shot')}.</p><button class="go" data-do="trionext" style="width:100%">Next hole</button>`);
   if(S.fresh===1) runUp(panel.querySelector('.fbig'),h.score); S.fresh=0; spaceStarts(()=>DO.trionext(),'[data-do=trionext]') }
 function trioResult(st){
   const k=S.key, n=Pin.numberOf(k), v=rival('t'+n), best=trioBest(), h=st.done[2]; heading(`Daily #${n}`,'Par 3, 4, 5. Closest to the pin'); trioGreen(st.holes[2],h);
   const vs=v?`<p class="mid">${st.total>=v.p?`You beat ${esc(v.name)} by <b>${tri(st.total-v.p)}</b>.`:`${esc(v.name)} wins by <b>${tri(v.p-st.total)}</b>.`}</p>`:'';
-  put('',`<div class="fres"><p class="fbig">${tri(st.total)}<small> / 300</small></p></div><ol class="tri big">${st.done.map(h=>`<li><span>Par ${h.par}</span><b>${tri(h.score)}</b><em>${pinLabel(h)}</em></li>`).join('')}</ol>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>
+  put('',`<div class="fres"><p class="fbig">${tri(st.total)}<small> / 300</small></p></div><ol class="tri big">${st.done.map(h=>`<li><span>Par ${h.par}</span><b>${tri(h.score)}</b><em>${h.zone==='water'?"In water":h.zone==='out'?"Lost ball":pinLabel(h)}</em></li>`).join('')}</ol>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>
     <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="${pinRec(today())?'home':'pin'}">${pinRec(today())?'Main menu':"Today's pin"}</button></div><p class="dim mid ftmrw">${trioLog().length>1?`Your best is ${tri(best)}. `:''}New holes in ${untilNext()}</p>`);
   if(S.fresh===1) runUp(panel.querySelector('.fbig'),st.total,300); S.fresh=0; const m=trioRec(k); if(v&&st.total>=v.p&&!m.cheered){ m.cheered=1; keep(); sfx.win(); confetti(panel,26) }
   trioLoad(st);
