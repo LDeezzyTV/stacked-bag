@@ -293,3 +293,12 @@ body.pinui .pinlead{font-size:14px;color:var(--fdim);margin:-2px 0 6px;min-heigh
 .lgtabs{margin:8px 0 0}.lgtabs button{min-height:38px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}body.pinui #panel .lgtabs{background:#ffffff10}body.pinui #panel #pinboards>.text{min-height:36px;font-size:14px}.lghead .text{width:auto;justify-self:start;min-height:32px;font-size:14px}
 .lgcode{margin:8px 0}.lgcode b{letter-spacing:.12em;color:#fff}#sheet .pinboard{--fdim:#ffffffb0;--facc:#ffd46b;padding:0;margin:0 0 4px}#sheet .pinboard li{margin:0}
 .lgwon{text-align:center;position:relative}.lgwon h2{font-size:34px;line-height:1.05;margin:4px 0 0;overflow-wrap:anywhere}.lgwon .fbig{margin:10px 0}.lgwon .fbig small{font-size:18px}.lgwon .go{width:100%;margin-top:10px}
+
+/* The pin: live distance while the ball is up, and the score running up */
+#pinread{position:fixed;left:50%;bottom:calc(34px + env(safe-area-inset-bottom));translate:-50% 14px;z-index:3;pointer-events:none;text-align:center;opacity:0;transition:opacity .22s,translate .22s;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#08180fc4;border:1px solid #ffffff17;border-radius:18px;padding:9px 20px 10px;min-width:176px;white-space:nowrap}
+#pinread.on{opacity:1;translate:-50% 0}#pinread b{display:block;font-size:34px;font-weight:800;line-height:1.05;font-family:inherit;letter-spacing:-.03em;font-variant-numeric:tabular-nums;transition:color .2s}#pinread span{display:block;font-size:13px;font-weight:600;color:#ffffffa8;margin-top:2px}#pinread span:empty{display:none}
+#pinread.r1 b,#pinread.r2 b,#pinread.gold b{color:#ffd46b}#pinread.fin{animation:pinset .42s cubic-bezier(.2,1.5,.4,1)}@keyframes pinset{0%{scale:.92}45%{scale:1.12}100%{scale:1}}
+.fbig{font-variant-numeric:tabular-nums}.fbig.landed{animation:pinset .4s cubic-bezier(.2,1.5,.4,1)}
+@media (prefers-reduced-motion:reduce){#pinread,#pinread.fin,.fbig.landed{animation:none;transition:none}}
+body.pinui #toast.shout b{font-weight:800}body.pinui #toast.near b{color:#ffd46b}
+body.pinui{background:#0b1d15}

@@ -125,6 +125,7 @@ const BITS={
 let tileTex=null; function tile(){ if(tileTex) return tileTex; const n=512,c=document.createElement('canvas'); c.width=c.height=n; const g=c.getContext('2d'); g.fillStyle='#808080'; g.fillRect(0,0,n,n); for(let i=0;i<9000;i++){ const x=Math.random()*n,y=Math.random()*n,l=5+Math.random()*11,a=-1.57+(Math.random()-.5)*1.5,v=50+Math.random()*165|0; g.strokeStyle=`rgba(${v},${v},${v},.62)`; g.lineWidth=1+Math.random()*1.3; for(const ox of [0,x>n-14?-n:x<14?n:0]) for(const oy of [0,y>n-14?-n:y<14?n:0]){ g.beginPath(); g.moveTo(x+ox,y+oy); g.lineTo(x+ox+Math.cos(a)*l,y+oy+Math.sin(a)*l); g.stroke() } } tileTex=new T.CanvasTexture(c); tileTex.wrapS=tileTex.wrapT=T.RepeatWrapping; tileTex.anisotropy=8; return tileTex }
 const GRADE={uniforms:{tDiffuse:{value:null},amt:{value:.3},hit:{value:0}},vertexShader:`varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,fragmentShader:`varying vec2 u; uniform sampler2D tDiffuse; uniform float amt,hit; void main(){ vec2 p=u-.5; float d=dot(p,p); vec4 c=texture2D(tDiffuse,u); if(hit>.001){ c.r=texture2D(tDiffuse,u+p*hit*.03).r; c.b=texture2D(tDiffuse,u-p*hit*.03).b; } c.rgb*=1.-d*amt*1.35; gl_FragColor=c; }`};
 
+export const RINGS=[30,15,6];   // feet from the cup: the pin's target rings
 export class Stage{
   constructor(canvas,{calm=false,level=2}={}){
     const low=level===0; this.level=level; this.drama=1; this.cheerT=0; this.hitFx=0;
@@ -200,7 +201,7 @@ export class Stage{
   /* ---------- Build a hole ---------- */
   // pause: pass a function to wait on between steps, so a loading screen can keep moving
   setHole(H,pause){
-    this.H=H; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
+    this.H=H; this.zoomTo=1; this.rings?.forEach(m=>m.visible=false); if(this.trace) this.trace.visible=this.glow.visible=false; const L=this.L=LOOKS[H.world], mood=MOODS[H.weather]||{}, r=dice('trees'+H.look), bgone=g=>{g.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose();if(o.material?.map)o.material.map.dispose();if(o.isInstancedMesh)o.dispose()});g.clear()};
     bgone(this.course); bgone(this.back); this.zones=[]; this.waters=[];
     const base=y=>(noise(-y*K*.035,7)-.5)*1.1-(noise(0,7)-.5)*1.1;
     const zone=(t,a,b,w,c=0)=>{ const m=(a+b)/2; this.zones.push({t,a,b,x:this.cx(m)+c*K,z:-m*K,l:Math.max(1.1,(b-a)*K/2+.35),w,y:base(m)}) };
@@ -379,34 +380,55 @@ export class Stage{
     this.drama=1; this.follow={rest:b,dir,short:carry<60};
   }
   // The pin's shot, start to finish: a tracer line draws behind the ball, it climbs fast and drops steeply, then hops and rolls to a stop at `to`
-  async flyPin(to,run,carry,{close=false,onLand,onHop}={}){
+  async flyPin(to,run,carry,{ft=99,onLand,onHop,onRing,onFt}={}){ const close=ft<10;
     const a=this.at([0,0]), b=this.at(run.land), up=new T.Vector3(0,1,0), dir=b.clone().sub(a).setY(0).normalize(), side=dir.clone().cross(up), cup=this.at(this.hole), R=.17; a.y+=R; b.y+=R;
     const aim=cup.clone().sub(a).setY(0).normalize(), len=Math.hypot(b.x-a.x,b.z-a.z), bend=clamp((aim.x*side.x+aim.z*side.z)*len*.9,-7,7), apex=Math.min(17,2+carry*K*.15), P=new T.Vector3();
-    this.follow=null; this.trailPts=[]; this.traceStart(a);
+    this.follow=null; this.trailPts=[]; this.traceStart(a); this.ringSet(ft); this.punch(.07);
+    const away=v=>Math.hypot(v.x-cup.x,v.z-cup.z)/K*3;
     const sw=run.land[1]>0?-1.8:1.8, open=v=>{ const c=this.cx(-v.z/K); v.x=clamp(v.x,c-4.5,c+4.5); return v }, teeEye=a.clone().addScaledVector(dir,-8.5).addScaledVector(side,1.6), endEye=open(b.clone().addScaledVector(dir,-9.5).addScaledVector(side,sw)); teeEye.y=a.y+3.6; endEye.y=Math.max(b.y+4.6,this.up(endEye.x,endEye.z)+3);
     // Quick off the club and slower at the end, starting toward the flag and bending to where it comes down
-    await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5)); this.ball.position.copy(P); this.traceTo(P);
+    await this.tween(1150+Math.min(1000,carry*4),t=>{ const u=t*(1.34-.34*t), q=u*(1-u); P.lerpVectors(a,b,u).addScaledVector(side,bend*q); P.y+=4*apex*q*(1+.62*(u-.5)); this.ball.position.copy(P); this.traceTo(P); onFt?.(away(P),false);
+      this.ringFade=smooth(.5,.8,t); if(close){ this.hot=smooth(.5,.8,t); this.drama=1-.58*smooth(.7,.84,t); if(t>.6) this.spark(P) }   // a close one heats up on the way down, and time slows just before it lands
       if(t<.34){ this.eyeTo.copy(teeEye); this.eyeTo.y+=t*3; this.lookTo.copy(P); this.ease=5 } else { const g=smooth(.55,1,t); this.eyeTo.copy(P).addScaledVector(dir,-10-3*(1-g)).addScaledVector(side,sw*g); open(this.eyeTo); this.eyeTo.y=Math.max(P.y*.62+4,this.up(this.eyeTo.x,this.eyeTo.z)+3); this.eyeTo.lerp(endEye,g); this.lookTo.lerpVectors(P,b,.25+.4*g); this.ease=4.6 } });   // stays behind the ball and over the fairway, so the ball and the green are always in view
-    onLand?.(); const end=this.at(to), at=(u,h=0)=>{ const p=this.at([mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]); p.y+=R+h; this.ball.position.copy(p); this.traceTo(p); this.lookTo.lerp(p,.12) };
+    this.drama=1; onLand?.(); this.thump(b,'#ffffff',close?1.3:1); this.shake=close?.5:.34; this.tween(260,t=>this.halo=.8*(1-t)); await this.tween(70);   // the ball sticks for a blink, so the landing has some weight
+    const end=this.at(to), left=()=>Math.hypot(this.ballAt[0]-this.H.pin,this.ballAt[1]-this.H.ps)*3; this.ballAt=run.land; this.zoomTo=close?1.5:ft<30?1.25:1.1;
+    const at=(u,h=0)=>{ this.ballAt=[mix(run.land[0],to[0],u),mix(run.land[1],to[1],u)]; const p=this.at(this.ballAt); p.y+=R+h; this.ball.position.copy(p); this.traceTo(p); this.lookTo.lerp(p.lerp(cup,close?.45:.2),.12); const d=left(); onFt?.(d,true); this.ringHit(d,onRing) };
+    this.ringHit(left(),onRing);
     if(!run.plug){ const d=end.distanceTo(this.at(run.land));
       if(run.back){ // one hop on the spot, a beat, then the spin takes it back
         await this.tween(330,t=>at(-.18*t,.85*4*t*(1-t))); onHop?.(.6); await this.tween(170,t=>at(-.18-.05*t,.16*4*t*(1-t))); onHop?.(.25); await this.tween((close?1250:950),t=>at(mix(-.23,1,t<.35?t*t*1.1:mix(.13475,1,1-(1-(t-.35)/.65)**2.2)))) }
       else { let u=0, v=0; for(const [h,ms,k] of [[1.05,400,.42],[.36,240,.2],[.1,130,.09]]){ const u0=u; await this.tween(ms,t=>at(u0+k*t,h*4*t*(1-t))); u+=k; v=k/ms; onHop?.(h*.6) }
-        const u0=u, left=1-u; await this.tween(clamp(2*left/v,420,1500)*(close?1.35:1),t=>at(u0+left*(1-(1-t)**2))) } }
-    this.ball.position.copy(end); this.ball.position.y+=R; this.traceFade();
+        const u0=u, rest=1-u, n=close?2.7:2; await this.tween(clamp(n*rest/v,420,close?2300:1500),t=>at(u0+rest*(1-(1-t)**n))) } }
+    this.ball.position.copy(end); this.ball.position.y+=R; onFt?.(ft,true); while(this.ringHit(ft,onRing,true)) await this.tween(120); this.traceFade();
   }
+  /* The target rings: thin circles 30, 15 and 6 feet from the cup. They show while the ball is up and light one by one as it gets inside them. Only the ones it finishes inside can light */
+  ringSet(ft){ const N=72, H=this.H; this.rings??=[0,1,2].map(()=>{ const g=new T.BufferGeometry(), ix=[]; g.setAttribute('position',new T.BufferAttribute(new Float32Array((N+1)*6),3)); for(let i=0;i<N;i++){ const k=i*2; ix.push(k,k+1,k+2,k+1,k+3,k+2) } g.setIndex(ix); const m=new T.Mesh(g,new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,fog:false,toneMapped:false})); m.frustumCulled=false; m.renderOrder=4; this.s.add(m); return m });
+    RINGS.forEach((f,k)=>{ const m=this.rings[k]; m.visible=true; m.userData={f,can:ft<=f,lit:false,pulse:0}; this.ringDrape(m,1) });
+    this.ringFade=0; this.ringOff=0; this.ringNext=0 }
+  ringDrape(m,wide){ const N=72, H=this.H, A=m.geometry.attributes.position, f=m.userData.f, w=.13*(.7+f/40)*wide; for(let i=0;i<=N;i++){ const a=i/N*Math.PI*2; for(const j of [0,1]){ const r=f/3+(j?w:-w), p=this.at([H.pin+Math.cos(a)*r,H.ps+Math.sin(a)*r]); A.setXYZ(i*2+j,p.x,p.y+.06,p.z) } } A.needsUpdate=true }   // laid over the slope
+  ringHit(d,on,now){ const k=this.rings.findIndex(m=>m.userData.can&&!m.userData.lit); if(k<0||d>RINGS[k]+.01||(!now&&this.time<this.ringNext)) return false; const m=this.rings[k]; m.userData.lit=true; m.userData.pulse=1; this.ringNext=this.time+.13; on?.(k); return true }
+  ringDraw(dt){ if(!this.rings?.[0].visible) return; if(this.ringOff){ this.ringFade-=dt*2.2; if(this.ringFade<=0){ for(const m of this.rings) m.visible=false; return } }
+    for(const m of this.rings){ const u=m.userData; if(u.pulse>0){ u.pulse=Math.max(0,u.pulse-dt*1.9); this.ringDrape(m,1.7+2.6*u.pulse**2) } m.material.opacity=this.ringFade*(u.lit?.95:.42) } }
+  ringsOff(){ this.ringOff=1 }
+  /* A ring that spreads across the ground where the ball lands */
+  thump(p,color,size=1){ if(this.calm) return; if(!this.wave){ this.wave=new T.Mesh(new T.RingGeometry(.8,1,48),new T.MeshBasicMaterial({transparent:true,depthWrite:false,depthTest:false,side:T.DoubleSide,fog:false,toneMapped:false})); this.wave.rotation.x=-Math.PI/2; this.wave.renderOrder=4; this.s.add(this.wave) }
+    const w=this.wave; w.material.color.set(color); w.position.copy(p); w.visible=true; this.tween(520,t=>{ const e=1-(1-t)**3; w.scale.setScalar((.2+1.7*e)*size); w.material.opacity=.85*(1-t)**1.5; if(t>=1) w.visible=false }) }
+  spark(p){ if(this.calm||this.bitList.length>60||this.time<(this.sparkAt||0)) return; this.sparkAt=this.time+.03; const q=()=>(Math.random()-.5)*1.6; this.bitList.push({p:p.clone(),v:new T.Vector3(q(),q()+2,q()),s:.09,c:col(Math.random()<.5?'#ffe27a':'#ffb347'),life:.55,spin:4}) }
+  punch(k){ if(this.calm) return; this.cam.zoom=1+k; this.zoomTo=1; this.cam.updateProjectionMatrix() }
   /* The tracer: one ribbon that always faces the camera, so it stays the same width on every phone */
-  traceStart(p){ const N=this.traceN=180; if(!this.trace){ const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(new Float32Array(N*6),3).setUsage(T.DynamicDrawUsage)); const ix=[]; for(let i=0;i<N-1;i++){ const k=i*2; ix.push(k,k+1,k+2,k+1,k+3,k+2) } g.setIndex(ix); this.trace=new T.Mesh(g,new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,fog:false})); this.trace.frustumCulled=false; this.trace.renderOrder=5; this.s.add(this.trace); this.tracePts=[] }
-    this.trace.material.color.set(this.ballLook==='gold'?'#ffe27a':'#ffffff'); this.trace.material.opacity=.92; this.traceOff=0; this.tracePts=[p.clone()]; this.trace.visible=!this.calm }
+  traceStart(p){ const N=this.traceN=180; if(!this.trace){ const g=new T.BufferGeometry(); g.setAttribute('position',new T.BufferAttribute(new Float32Array(N*6),3).setUsage(T.DynamicDrawUsage)); const ix=[]; for(let i=0;i<N-1;i++){ const k=i*2; ix.push(k,k+1,k+2,k+1,k+3,k+2) } g.setIndex(ix); this.trace=new T.Mesh(g,new T.MeshBasicMaterial({transparent:true,vertexColors:true,depthWrite:false,side:T.DoubleSide,fog:false,toneMapped:false})); g.setAttribute('color',new T.BufferAttribute(new Float32Array(N*8),4).setUsage(T.DynamicDrawUsage)); this.trace.frustumCulled=false; this.trace.renderOrder=5; this.s.add(this.trace); this.tracePts=[] }
+    if(!this.glow){ const c=document.createElement('canvas'), x=c.getContext('2d'); c.width=c.height=64; const r=x.createRadialGradient(32,32,2,32,32,32); r.addColorStop(0,'#ffffff'); r.addColorStop(.16,'#ffffffb0'); r.addColorStop(.42,'#ffffff30'); r.addColorStop(1,'#ffffff00'); x.fillStyle=r; x.fillRect(0,0,64,64); this.glow=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false,fog:false,toneMapped:false,blending:T.AdditiveBlending})); this.glow.renderOrder=6; this.s.add(this.glow) }
+    this.glow.visible=!this.calm; this.glow.position.copy(p); this.hot=0; this.halo=.8; this.baseC=col(this.ballLook==='gold'?'#ffe27a':'#ffffff'); this.heatC=col(this.ballLook==='gold'?'#ff9a3c':'#ffc640'); this.trace.material.opacity=.92; this.traceOff=0; this.tracePts=[p.clone()]; this.trace.visible=!this.calm }
   traceTo(p){ const L=this.tracePts; if(L.length>1&&L[L.length-2].distanceTo(p)<.42||L.length>=this.traceN) L[L.length-1].copy(p); else L.push(p.clone()) }
   traceFade(){ this.traceOff=1 }
-  traceDraw(dt){ const m=this.trace; if(!m?.visible) return; if(this.traceOff){ m.material.opacity-=dt*1.1; if(m.material.opacity<=0){ m.visible=false; return } }
-    const L=this.tracePts, A=m.geometry.attributes.position, d=this.tA??=new T.Vector3(), c=this.tB??=new T.Vector3(), n=L.length, k=Math.tan(this.cam.fov*Math.PI/360)/(this.h||700)*2;
-    for(let i=0;i<n;i++){ const p=L[i]; d.subVectors(L[Math.min(n-1,i+1)],L[Math.max(0,i-1)]); c.subVectors(this.cam.position,p); const far=c.length(), w=Math.min(far*k*1.7,.16)*smooth(1.5,5,far)*(.35+.65*i/n); d.cross(c).normalize().multiplyScalar(w); A.setXYZ(i*2,p.x+d.x,p.y+d.y,p.z+d.z); A.setXYZ(i*2+1,p.x-d.x,p.y-d.y,p.z-d.z) }
-    A.needsUpdate=true; m.geometry.setDrawRange(0,Math.max(0,n-1)*6) }
+  traceDraw(dt){ const m=this.trace; if(!m?.visible) return; if(this.traceOff){ m.material.opacity-=dt*1.1; if(m.material.opacity<=0){ m.visible=this.glow.visible=false; return } }
+    const L=this.tracePts, A=m.geometry.attributes.position, C=m.geometry.attributes.color, d=this.tA??=new T.Vector3(), c=this.tB??=new T.Vector3(), n=L.length, k=Math.tan(this.cam.fov*Math.PI/360)/(this.h||700)*2;
+    for(let i=0;i<n;i++){ const p=L[i]; d.subVectors(L[Math.min(n-1,i+1)],L[Math.max(0,i-1)]); c.subVectors(this.cam.position,p); const far=c.length(), w=Math.min(far*k*2.1,.18)*smooth(1.5,5,far)*(.35+.65*i/n); d.cross(c).normalize().multiplyScalar(w); A.setXYZ(i*2,p.x+d.x,p.y+d.y,p.z+d.z); A.setXYZ(i*2+1,p.x-d.x,p.y-d.y,p.z-d.z); const q=n>1?i/(n-1):1, h=this.hot*smooth(.25,.9,q), o=.3+.7*q*q; for(const j of [0,1]) C.setXYZW(i*2+j,mix(this.baseC.r,this.heatC.r,h),mix(this.baseC.g,this.heatC.g,h),mix(this.baseC.b,this.heatC.b,h),o) }
+    const G=this.glow, gp=this.ball.position, gd=gp.distanceTo(this.cam.position); G.visible=this.ball.visible; G.position.copy(gp); G.scale.setScalar(clamp(gd*.055,.35,2.2)*(1+.5*this.hot)); G.material.color.copy(this.baseC).lerp(this.heatC,this.hot); G.material.opacity=this.halo*m.material.opacity;
+    A.needsUpdate=C.needsUpdate=true; m.geometry.setDrawRange(0,Math.max(0,n-1)*6) }
   async roll(from,to,ms=500){ const n=14; await this.tween(ms,t=>{ const e=1-(1-t)**2; const p=this.at(from.length?[mix(from[0],to[0],e),mix(from[1],to[1],e)]:mix(from,to,e)); p.y+=.17; this.ball.position.copy(p) }) }
-  burst(y,kind,n=26){ const p=y instanceof T.Vector3?y:this.at(y), sets={water:[this.L.water[1],'#ffffff',this.L.water[0]],sand:[this.L.sand,blend(this.L.sand,'#8a6a3a',.3)],grass:[this.L.fair[0],this.L.rough],leaf:[...this.L.leaf],win:['#ffe27a','#ff6a55','#ffffff','#6fd0ff','#b0ea68'],rock:['#3a2a2a','#ff8a3a','#6a5048','#ffd24a']}[kind]; if(this.calm) return;
-    for(let i=0;i<n&&this.bitList.length<170;i++){ const a=Math.random()*6.3, v=(kind==='win'?5:3.5)*(.3+Math.random()), s=kind==='win'?.13:kind==='rock'?.2+Math.random()*.25:.07+Math.random()*.12; this.bitList.push({p:p.clone().add(new T.Vector3(0,.3,0)),v:new T.Vector3(Math.cos(a)*v,(kind==='win'?11:7)*(.5+Math.random()*.7),Math.sin(a)*v),s,c:col(sets[i%sets.length]),life:1.3+Math.random()*.5,spin:Math.random()*8}) } }
+  burst(y,kind,n=26,size=1){ const p=y instanceof T.Vector3?y:this.at(y), sets={water:[this.L.water[1],'#ffffff',this.L.water[0]],sand:[this.L.sand,blend(this.L.sand,'#8a6a3a',.3)],grass:[this.L.fair[0],this.L.rough],leaf:[...this.L.leaf],win:['#ffe27a','#ff6a55','#ffffff','#6fd0ff','#b0ea68'],rock:['#3a2a2a','#ff8a3a','#6a5048','#ffd24a']}[kind]; if(this.calm) return;
+    for(let i=0;i<n&&this.bitList.length<170;i++){ const a=Math.random()*6.3, v=(kind==='win'?5:3.5)*(.3+Math.random()), s=size*(kind==='win'?.13:kind==='rock'?.2+Math.random()*.25:.07+Math.random()*.12); this.bitList.push({p:p.clone().add(new T.Vector3(0,.3,0)),v:new T.Vector3(Math.cos(a)*v,(kind==='win'?11:7)*(.5+Math.random()*.7),Math.sin(a)*v),s,c:col(sets[i%sets.length]),life:1.3+Math.random()*.5,spin:Math.random()*8}) } }
   async meteorHit(y,{splash=false,onHit}={}){ const at=this.at(y), from=at.clone().add(new T.Vector3(26,52,-30)); this.meteor.visible=true; this.follow={watch:at}; this.ease=3; await this.tween(260); await this.tween(620,t=>{ this.meteor.position.lerpVectors(from,at,t*t*.35+t*.65); this.meteor.rotation.x+=.2; this.boom.position.copy(this.meteor.position); this.boom.intensity=160; if(this.bitList.length<150&&!this.calm) this.bitList.push({p:this.meteor.position.clone(),v:new T.Vector3((Math.random()-.5)*2,1.5,(Math.random()-.5)*2),s:.35,c:col(Math.random()<.5?'#ffb13d':'#ff6a1a'),life:.5,spin:3}) }); this.meteor.visible=false; onHit?.(); this.shake=1; this.burst(at,splash?'water':'rock',46); this.tween(700,t=>{this.boom.intensity=260*(1-t)}); await this.tween(650) }
   async rumble(){ this.shake=1.3; await this.tween(700,()=>{this.shake=Math.max(this.shake,.8)}) }
 
@@ -434,7 +456,8 @@ export class Stage{
     this.ball.scale.setScalar(Math.max(1,b.distanceTo(cp)/20));
     if(this.rivals.count=this.rivalList.length){ const o=this.o||(this.o=new T.Object3D()); this.rivalList.forEach((q,i)=>{ const to=this.at(q.at); q.now=q.now?q.now.lerp(to,1-Math.exp(-5*dt)):to; o.position.copy(q.now); o.position.y+=Math.sin(t*3+i)*.05; o.rotation.set(0,0,0); o.scale.setScalar(Math.max(1,q.now.distanceTo(cp)/18)); o.updateMatrix(); this.rivals.setMatrixAt(i,o.matrix); this.rivals.setColorAt(i,col(q.color)) }); this.rivals.instanceMatrix.needsUpdate=this.rivals.instanceColor.needsUpdate=true }
     const o=this.o||(this.o=new T.Object3D()); this.trail.count=this.trailPts.length; this.trailPts.forEach((p,i)=>{ o.position.copy(p); o.scale.setScalar((.15*(this.trailBig||1)*(1-i/26))*clamp(p.distanceTo(cp)/18,.2,9)); o.updateMatrix(); this.trail.setMatrixAt(i,o.matrix) }); this.trail.instanceMatrix.needsUpdate=true; if(!f?.a&&this.trailPts.length) this.trailPts.pop();
-    this.traceDraw(dt);
+    this.traceDraw(dt); this.ringDraw(dt);
+    const zt=this.zoomTo||1, zn=this.cam.zoom; if(zn!==zt){ const z=mix(zn,zt,1-Math.exp(-(zt>zn?1.6:5)*fast)); this.cam.zoom=Math.abs(z-zt)<.001?zt:z; this.cam.updateProjectionMatrix() }
     if(this.mark.visible){ const k=this.mark.userData.k*(1+Math.sin(t*5)*.07); this.mark.scale.set(k,this.mark.userData.k*.8,k) }
     this.bitList=this.bitList.filter(q=>(q.life-=dt)>0); this.bits.count=this.bitList.length; this.bitList.forEach((q,i)=>{ q.v.y-=16*dt; q.p.addScaledVector(q.v,dt); o.position.copy(q.p); o.rotation.set(t*q.spin,t*q.spin*.7,0); o.scale.setScalar(q.s*Math.min(1,q.life*2)); o.updateMatrix(); this.bits.setMatrixAt(i,o.matrix); this.bits.setColorAt(i,q.c) }); o.rotation.set(0,0,0); this.bits.instanceMatrix.needsUpdate=true; if(this.bits.instanceColor) this.bits.instanceColor.needsUpdate=true;
     // lightning and shooting stars
@@ -446,7 +469,8 @@ export class Stage{
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir,55);
   }
   // Get every shader ready in the background before the first frame is shown
-  async warm(){ this.stray.visible=this.mark.visible=true; try{ if(this.comp) this.r.setRenderTarget(this.comp.readBuffer); await this.r.compileAsync?.(this.s,this.cam) }catch(e){} this.r.setRenderTarget(null); this.hideAim() }
+  async warm(){ this.stray.visible=this.mark.visible=true; try{ if(this.H&&!this.trace){ const p=this.at(0); this.traceStart(p); this.ringSet(0); this.thump(p,'#ffffff'); this.wave&&(this.wave.visible=false); this.trace.visible=this.glow.visible=false; for(const m of this.rings) m.visible=false }   // built now, so the first swing doesn't hitch
+      if(this.comp) this.r.setRenderTarget(this.comp.readBuffer); await this.r.compileAsync?.(this.s,this.cam) }catch(e){} this.r.setRenderTarget(null); this.hideAim() }
   draw(){
     this.pickTrees(); const r=this.r, S=r.shadowMap, n=this.tick=(this.tick||0)+1, moving=this.tweens.size||this.bitList.length||this.eye.distanceToSquared(this.eyeTo)>.02;
     S.autoUpdate=false; if(n<4||n%(moving?2:6)===0) S.needsUpdate=true;   // nobody notices shadows running at half speed, or slower while the golfer waits

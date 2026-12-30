@@ -482,13 +482,22 @@ async function pinSwing(){
   D.pins={...Object.fromEntries(Object.entries(D.pins||{}).filter(([d])=>d>=dayBefore(k))),[k]:{ft:r.ft,score:r.score,at:r.at,zone:r.zone}}; logPin(k,r.score); keep(); Count.step('start');
   if(flatNow){ busy=true; await flatFly(r); Count.hole(); busy=false; if(S?.mode!=='pin') return; S.fresh=1; return render() }
   busy=true; stage.hideAim(); panel.classList.add('away'); fit(); setTimeout(()=>sfx.whoosh(),330/stage.speed); await stage.swingClub(.6); sfx.hit(.6); stage.burst([0,0],'grass',8);
-  const run=Pin.runOut(H,r);
-  await stage.flyPin(r.at,run,r.carry,{close:r.ft<8,onHop:sfx.hop,onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { sfx.land(); stage.burst(run.land,'grass',7) } }});
-  await wait(calm?0:350); stage.holeCam(); await wait(calm?0:450);
-  if(r.score===100){ await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
-  else if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!',Pin.feet(r.ft),'shout t4',1800); navigator.vibrate?.([30,30,30]) } else if(r.ft<10){ sfx.pure(); toast('Close!',Pin.feet(r.ft),'shout t2',1400) }
-  Count.hole(); await wait(calm?0:900); busy=false; panel.classList.remove('away'); render();
+  const run=Pin.runOut(H,r), read=pinRead(), close=r.ft<10; if(close&&!calm) setTimeout(()=>{ if(busy) sfx.rise() },(1150+Math.min(1000,r.carry*4))*.68/stage.speed); let foot=99;
+  await stage.flyPin(r.at,run,r.carry,{ft:r.ft,onHop:sfx.hop,onRing:i=>{ sfx.ring(i); read.lit(i); navigator.vibrate?.(14) },
+    onFt:(d,down)=>{ read.show(d); if(down&&d<15&&Math.floor(d)!==foot){ foot=Math.floor(d); if(!calm) sfx.near(1-d/15) } },   // down on the green it ticks once a foot, slowing as the ball does
+    onLand:()=>{ if(r.wet){ sfx.splash(); stage.burst(r.at,'water',40); if(stage.ball) stage.ball.visible=false } else if(r.zone==='sand'){ sfx.sand(); stage.burst(r.at,'sand',26) } else { close?sfx.stick():sfx.land(); stage.burst(run.land,'grass',close?18:11,.55); navigator.vibrate?.(close?25:12) } }});
+  if(r.score===100){ read.gone(); await wait(calm?0:300); await stage.roll(r.at,[H.pin,H.ps],400); sfx.cup(); if(stage.ball) stage.ball.visible=false; stage.burst([H.pin,H.ps],'win',120); stage.thump(stage.at([H.pin,H.ps]),'#ffd46b',2); sfx.win(); toast('HOLE IN ONE!','A perfect 100.','shout t5',2600); navigator.vibrate?.([60,40,60,40,120]) }
+  else { read.set(pinLabel(r),close); if(r.ft<3){ sfx.win(); stage.burst([H.pin,H.ps],'win',60); toast('Stuck it!','','shout near',1800); navigator.vibrate?.([30,30,30]) } else if(close){ sfx.pure(); stage.burst(r.at,'win',26,.7); toast('Close!','','shout near',1500) } else if(r.ft<20&&!r.wet){ sfx.ok(); toast('Nice shot','','',1300) } }
+  await wait(calm?0:close?500:250); stage.holeCam(); stage.zoomTo=1;
+  Count.hole(); await wait(calm?0:close?1100:850); read.gone(); stage.ringsOff(); busy=false; panel.classList.remove('away'); S.fresh=1; render();
 }
+// The live distance at the bottom of the screen while the ball is up, where the panel was
+function pinRead(){ const el=$('pinread'); let was=''; el.className='on'; el.innerHTML='<b></b><span>to the pin</span>'; const b=el.firstChild, put=t=>{ if(t!==was) b.textContent=was=t };
+  return {show:d=>put(d>=90?Math.round(d/3)+' yd':d>=30?Math.round(d)+' ft':Pin.feet(d)), lit:i=>{ el.classList.add('r'+i); b.getAnimations?.().forEach(a=>a.cancel()); if(!calm) b.animate([{scale:1.16},{scale:1}],{duration:260,easing:'ease-out'}) },
+    set:(t,hot)=>{ put(t); el.lastChild.textContent=/\d/.test(t)?'from the cup':''; el.classList.add('fin'); if(hot) el.classList.add('gold') }, gone:()=>{ el.className='' }} }
+// The score runs up from nothing, ticking as it goes
+function runUp(el,to){ if(calm||!el||to<=0) return; const num=el.firstChild, ms=500+to*6, t0=performance.now()+260; let step=0; el.classList.add('running');
+  const go=t=>{ if(!el.isConnected) return; const k=Math.min(1,Math.max(0,(t-t0)/ms)), e=1-(1-k)**3, v=to*e; num.data=(k<1?v:to).toFixed(2); if(k<1){ if(v>=step){ step=v+Math.max(4,to/16); sfx.count(v/100) } requestAnimationFrame(go) } else { el.classList.remove('running'); el.classList.add('landed'); if(to>=60) sfx.coin() } }; num.data='0.00'; requestAnimationFrame(go) }
 function pinResult(){
   if(flatNow) return flatResult();
   const k=S.key, H=S.hole, n=Pin.numberOf(k), m=pinRec(k), v=rival('p'+n);
@@ -496,6 +505,7 @@ function pinResult(){
   const vs=v?m.score>=v.p?`<p class="mid">You beat ${esc(v.name)} by <b>${(m.score-v.p).toFixed(2)}</b>.</p>`:`<p class="mid">${esc(v.name)} wins by <b>${(v.p-m.score).toFixed(2)}</b>.</p>`:'';
   put('',`<div class="fres"><p class="fbig">${m.score.toFixed(2)}<small> / 100</small></p><p class="ffeet">${pinLabel(m)}${m.score===100?' · hole in one!':''}</p></div>${vs}<div id="pinstats"><p class="dim mid">${live()?'Checking how everyone did&hellip;':''}</p></div>${pinHooks(k,m)}
     <div class="row even"><button class="go" data-do="share">${touch&&navigator.share?'Send score':'Copy score'}</button><button class="alt" data-do="home">Main menu</button></div><p class="dim mid ftmrw">Tomorrow: ${tomorrowOf(k)} · new pin in ${untilNext()}</p>`);
+  if(S.fresh===1) runUp(panel.querySelector('.fbig'),m.score); S.fresh=0;
   if(v&&m.score>=v.p&&!m.cheered){ m.cheered=1; keep(); sfx.win(); confetti(panel,26) }
   pinLoad();
 }
